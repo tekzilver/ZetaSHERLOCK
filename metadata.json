@@ -1,0 +1,6 @@
+{
+  "name": "ZetaSHERLOCK",
+  "description": "Zero-API, open-source cybersecurity artifact investigation and network correlation workbench. Powered by Tekzilver.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
