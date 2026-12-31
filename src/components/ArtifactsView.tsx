@@ -1,11 +1,20 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Search, Terminal } from 'lucide-react';
+import {
+  supportsLiveLookup,
+  type LiveLookupResult,
+} from '../engine/liveLookup';
 import type { AnalysisResult, ArtifactType, ForensicArtifact } from '../types/forensics';
 import { formatArtifactType } from '../utils/formatters';
+import { LiveLookupPanel } from './LiveLookupPanel';
 
 interface ArtifactsViewProps {
   analysis: AnalysisResult | null;
   onGoInvestigate: () => void;
+  liveResults: Record<string, LiveLookupResult>;
+  liveLoading: Record<string, boolean>;
+  onRunLiveLookup: (art: ForensicArtifact, force?: boolean) => void;
+  onAddResolvedIps: (ips: string[]) => void;
 }
 
 const FILTER_TABS: Array<{ id: 'all' | ArtifactType; label: string }> = [
@@ -19,7 +28,14 @@ const FILTER_TABS: Array<{ id: 'all' | ArtifactType; label: string }> = [
   { id: 'hash', label: 'Hashes' },
 ];
 
-export function ArtifactsView({ analysis, onGoInvestigate }: ArtifactsViewProps) {
+export function ArtifactsView({
+  analysis,
+  onGoInvestigate,
+  liveResults,
+  liveLoading,
+  onRunLiveLookup,
+  onAddResolvedIps,
+}: ArtifactsViewProps) {
   const [filter, setFilter] = useState<'all' | ArtifactType>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -570,6 +586,18 @@ export function ArtifactsView({ analysis, onGoInvestigate }: ArtifactsViewProps)
               )}
 
               {/* Source Context Lines */}
+              {supportsLiveLookup(selected) && (
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <LiveLookupPanel
+                    result={liveResults[selected.id]}
+                    loading={Boolean(liveLoading[selected.id])}
+                    onRun={(force) => onRunLiveLookup(selected, force)}
+                    onAddResolvedIps={onAddResolvedIps}
+                    label="Pull Live WHOIS / DNS / ASN"
+                  />
+                </div>
+              )}
+
               {selected.sourceContext.length > 0 && (
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
