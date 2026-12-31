@@ -20,6 +20,7 @@ ZetaSHERLOCK lets cybersecurity professionals, SOC analysts, IT administrators, 
   - Plain-language **Intent Summary**, probable script steps, and follow-up checklist
   - Defanged **Artifacts to Investigate Further** (IPs, URLs, domains, ASNs, emails, hashes, CVEs, file paths, registry keys) with one-click handoff into the Relationships tab
   - Manual **Mode** override dropdown to force a specific decoder when needed
+- **Live Open-Source WHOIS / DNS / BGP (Opt-In, Zero API Keys)** — Click **Analyze + Live WHOIS / DNS** (or **Pull Live WHOIS / DNS / ASN** on any artifact) to query free public standards straight from the browser: Cloudflare/Google DNS-over-HTTPS (`A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `PTR`), IANA RDAP Bootstrap + authoritative TLD RDAP servers (registrar, creation/expiry dates, nameservers, abuse contacts), ARIN RDAP (IP/ASN registration), and RIPEstat (live BGP prefix, origin ASN, org holder, and announced prefixes). Resolved domain IPs can be added straight into the correlation engine in one click.
 - **Strict Zero Persistence** — Nothing is saved to `localStorage`, `sessionStorage`, IndexedDB, cookies, or any server. Everything lives only in volatile RAM and is cleared automatically when you close the browser or click **Wipe Session**.
 - **Printable & Z-Branded Local Email Reports** — A4/Letter PDF printing, JSON/CSV export, copyable rich-HTML **Z-branded** email for Gmail, and downloadable RFC 822 `.eml` drafts (zero third-party relays such as FormSubmit).
 - **Built-In User Guide** — 12 searchable chapters explaining how to use every feature and every underlying networking, encoding, and attribution concept.
@@ -30,7 +31,7 @@ ZetaSHERLOCK lets cybersecurity professionals, SOC analysts, IT administrators, 
 
 | Guarantee | How It Works |
 | --- | --- |
-| **Zero APIs / Zero Telemetry** | No outbound network requests, analytics, API keys, or cloud dependencies. |
+| **No API Keys / No Backend** | Offline math works air-gapped. Live lookups are strictly opt-in and query only free, open, CORS-enabled public registries directly from your browser. |
 | **Zero Code Execution** | Static payload decoding never uses `eval()`, `new Function()`, dynamic script loading, or HTML injection. |
 | **Zero Persistence** | No cookies, `localStorage`, or databases. Closing the tab wipes all working data. |
 | **Bounded Processing** | Payload decoder enforces safe input (512 KB), output (64 KB), and layer-depth (6) caps. |
