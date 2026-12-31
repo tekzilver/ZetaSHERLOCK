@@ -353,8 +353,9 @@ function tryDecodeEmbeddedBase64(text: string): { method: string; details: strin
   }
 
   // 2. Wrapper-embedded Base64: base64_decode("..."), atob("..."), FromBase64String("..."), echo ... | base64 -d
+  // Also handles escaped quotes (\"...\") inside JSON or Apache/Nginx logs
   const wrapperRe =
-    /(?:base64_decode|atob|FromBase64String|b64decode|Base64\.decode64)\s*\(\s*['"]([A-Za-z0-9+/=_\-\s]{4,})['"]\s*\)/i;
+    /(?:base64_decode|atob|FromBase64String|b64decode|Base64\.decode64)\s*\(\s*(?:\\?['"])([A-Za-z0-9+/=_\-\s]{4,})(?:\\?['"])\s*\)/i;
   const wm = text.match(wrapperRe);
   if (wm?.[1]) {
     const bytes = safeBase64ToBytes(wm[1]);
@@ -371,7 +372,7 @@ function tryDecodeEmbeddedBase64(text: string): { method: string; details: strin
   }
 
   // 3. Pipe form: echo "XXXX" | base64 -d
-  const pipeRe = /echo\s+(?:-[ne]+\s+)?['"]?([A-Za-z0-9+/=]{4,})['"]?\s*\|\s*base64\s+(?:-d|--decode)/i;
+  const pipeRe = /echo\s+(?:-[ne]+\s+)?(?:\\?['"])?([A-Za-z0-9+/=]{4,})(?:\\?['"])?\s*\|\s*base64\s+(?:-d|--decode)/i;
   const pm = text.match(pipeRe);
   if (pm?.[1]) {
     const bytes = safeBase64ToBytes(pm[1]);
@@ -385,6 +386,79 @@ function tryDecodeEmbeddedBase64(text: string): { method: string; details: strin
         };
       }
     }
+  }
+
+  // 4. Base64 embedded inside Apache/Nginx/JSON/HTTP log lines, query params (?cmd=..., ?data=...), cookies, or headers
+  const candidates: Array<{ token: string; source: string }> = [];
+
+  // 4a. URL query parameters or key=value pairs (e.g., ?cmd=Y3VybC..., payload=aGVsbG8=)
+  const paramRe = /[?&;\s"'](?:[a-zA-Z0-9_.-]{1,24})=([A-Za-z0-9+/=_-]{8,})/g;
+  let pmMatch: RegExpExecArray | null;
+  while ((pmMatch = paramRe.exec(text)) !== null) {
+    if (pmMatch[1]) candidates.push({ token: pmMatch[1], source: 'log parameter' });
+  }
+
+  // 4b. Any standalone Base64-like token inside a log line / header / quoted string
+  const tokRe = /(?:^|[\s"'=:,;()[\]{}])([A-Za-z0-9+/=_-]{12,}={0,2})(?=$|[\s"'&;,()[\]{}])/g;
+  let tkMatch: RegExpExecArray | null;
+  while ((tkMatch = tokRe.exec(text)) !== null) {
+    if (tkMatch[1]) candidates.push({ token: tkMatch[1], source: 'embedded log token' });
+  }
+
+  let best: { method: string; details: string; output: string; score: number } | null = null;
+  const seen = new Set<string>();
+
+  for (const cand of candidates) {
+    const tok = cand.token.trim();
+    if (seen.has(tok)) continue;
+    seen.add(tok);
+
+    // Skip obvious non-Base64 values: pure hex hashes, pure digits, URLs, timestamps, plain words
+    if (/^[0-9a-fA-F]+$/.test(tok)) continue;
+    if (/^(https?|ftp|www|Mozilla|Chrome|Safari|Firefox|Windows|Linux|AppleWebKit|GET|POST|PUT|DELETE|HEAD|HTTP)/i.test(tok)) continue;
+    if (/^\d+$/.test(tok)) continue;
+    if (/^[a-zA-Z]+$/.test(tok) && tok.length < 16) continue;
+
+    const hasPadOrSymbol = tok.includes('=') || tok.includes('+') || tok.includes('/');
+    const hasMixedAndDigit = /[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok);
+    const hasMixedCaseLong = /[a-z]/.test(tok) && /[A-Z]/.test(tok) && tok.length >= 12 && tok.length % 4 === 0;
+    const isParamWithDigits = cand.source === 'log parameter' && /\d/.test(tok) && /[A-Za-z]/.test(tok);
+
+    if (!hasPadOrSymbol && !hasMixedAndDigit && !hasMixedCaseLong && !isParamWithDigits) continue;
+
+    const bytes = safeBase64ToBytes(tok);
+    if (!bytes || bytes.length < 3) continue;
+
+    const { text: decoded, encoding } = bytesToReadable(bytes);
+    const pr = printableRatio(decoded);
+    const minPr = encoding === 'UTF-16LE' ? 0.78 : 0.88;
+    if (pr < minPr) continue;
+    // Ensure decoded text actually contains readable alphanumeric characters (avoids random binary luck)
+    if (!/[A-Za-z]{2,}/.test(decoded)) continue;
+    // Skip accidental self-match
+    if (decoded === tok || decoded === text.trim()) continue;
+
+    let score = decoded.length + (hasPadOrSymbol ? 20 : 0) + (cand.source === 'log parameter' ? 15 : 0);
+    if (/(?:http|curl|wget|bash|sh |cmd|powershell|eval|exec|select|union|whoami|cat |chmod|python|perl|php|nc |\/bin\/|<script)/i.test(decoded)) {
+      score += 100;
+    }
+
+    if (!best || score > best.score) {
+      best = {
+        method: `Log-Embedded Base64 (${encoding})`,
+        details: `Extracted Base64 payload (${tok.length} chars) from ${cand.source} inside log entry and decoded to ${encoding} statically.`,
+        output: decoded,
+        score,
+      };
+    }
+  }
+
+  if (best) {
+    return {
+      method: best.method,
+      details: best.details,
+      output: best.output,
+    };
   }
 
   return null;
@@ -1386,12 +1460,18 @@ export function scanLogLinesForPayloads(lines: string[]): PayloadAnalysisResult[
     const jndiMatch = line.match(/\$\{jndi:[^}]+\}/i);
     if (jndiMatch) candidates.push({ label: `Line ${idx + 1} · JNDI Expression`, text: jndiMatch[0] });
 
-    // Standalone Base64 token (>= 32 chars with strong Base64 signature)
+    // Standalone or query-param Base64 token (>= 12 chars with strong Base64 signature)
     if (candidates.length === 0) {
-      const b64Tokens = line.match(/\b[A-Za-z0-9+/]{32,}={0,2}\b/g) ?? [];
+      const b64Tokens = line.match(/[A-Za-z0-9+/=_-]{12,}={0,2}/g) ?? [];
       for (const tok of b64Tokens) {
-        if (tok.includes('+') || tok.includes('/') || tok.includes('=') || (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok))) {
-          candidates.push({ label: `Line ${idx + 1} · Base64 Blob`, text: tok });
+        if (/^[0-9a-fA-F]+$/.test(tok)) continue;
+        if (
+          tok.includes('+') ||
+          tok.includes('/') ||
+          tok.includes('=') ||
+          (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok))
+        ) {
+          candidates.push({ label: `Line ${idx + 1} · Base64 Payload`, text: line });
           break;
         }
       }
