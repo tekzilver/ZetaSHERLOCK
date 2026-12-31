@@ -22,7 +22,13 @@ import { ReportView } from './components/ReportView';
 import { SubnetLabView } from './components/SubnetLabView';
 import { ZetaLogo } from './components/ZetaLogo';
 import { runForensicAnalysis } from './engine/analyzer';
-import type { ActiveView, AnalysisResult } from './types/forensics';
+import {
+  clearLiveLookupCache,
+  lookupArtifactLive,
+  supportsLiveLookup,
+  type LiveLookupResult,
+} from './engine/liveLookup';
+import type { ActiveView, AnalysisResult, ForensicArtifact } from './types/forensics';
 
 function generateCaseRef(): string {
   const d = new Date();
@@ -62,20 +68,52 @@ export default function App() {
   const [organization, setOrganization] = useState('');
   const [notes, setNotes] = useState('');
   const [sessionResetKey, setSessionResetKey] = useState(0);
+  const [liveResults, setLiveResults] = useState<Record<string, LiveLookupResult>>({});
+  const [liveLoading, setLiveLoading] = useState<Record<string, boolean>>({});
 
-  const handleAnalyze = (input: string, fName?: string) => {
+  const runLiveLookup = async (art: ForensicArtifact, force = false) => {
+    setLiveLoading((prev) => ({ ...prev, [art.id]: true }));
+    try {
+      const res = await lookupArtifactLive(art, force);
+      setLiveResults((prev) => ({ ...prev, [art.id]: res }));
+    } finally {
+      setLiveLoading((prev) => ({ ...prev, [art.id]: false }));
+    }
+  };
+
+  const handleAnalyze = (input: string, fName?: string, autoLive = false) => {
     const res = runForensicAnalysis(input, { fileName: fName, notes });
     setAnalysis(res);
     setCaseRef(generateCaseRef());
     if (fName) {
       setCaseTitle(`Investigation: ${fName}`);
     }
+    if (autoLive) {
+      const targets = res.artifacts.filter(supportsLiveLookup).slice(0, 6);
+      for (const art of targets) {
+        void runLiveLookup(art, false);
+      }
+    }
+  };
+
+  const handleAddResolvedIps = (ips: string[]) => {
+    const existingLines = new Set(
+      rawInput
+        .split(/\r?\n/)
+        .map((l) => l.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const toAdd = ips.filter((ip) => !existingLines.has(ip.toLowerCase()));
+    if (toAdd.length === 0) return;
+    const next = `${rawInput.trim()}\n${toAdd.join('\n')}`;
+    setRawInput(next);
+    handleAnalyze(next, fileName || undefined, false);
   };
 
   const handleLoadSample = (content: string, sampleFile: string) => {
     setRawInput(content);
     setFileName(sampleFile);
-    handleAnalyze(content, sampleFile);
+    handleAnalyze(content, sampleFile, false);
   };
 
   const handleWipeSession = () => {
@@ -87,6 +125,9 @@ export default function App() {
     setAnalystName('');
     setOrganization('');
     setNotes('');
+    setLiveResults({});
+    setLiveLoading({});
+    clearLiveLookupCache();
     setSessionResetKey((k) => k + 1);
     setView('investigate');
     setMobileMenuOpen(false);
@@ -354,12 +395,20 @@ export default function App() {
               onLoadSample={handleLoadSample}
               onNavigate={navigate}
               analysis={analysis}
+              liveResults={liveResults}
+              liveLoading={liveLoading}
+              onRunLiveLookup={runLiveLookup}
+              onAddResolvedIps={handleAddResolvedIps}
             />
           )}
           {view === 'artifacts' && (
             <ArtifactsView
               analysis={analysis}
               onGoInvestigate={() => navigate('investigate')}
+              liveResults={liveResults}
+              liveLoading={liveLoading}
+              onRunLiveLookup={runLiveLookup}
+              onAddResolvedIps={handleAddResolvedIps}
             />
           )}
           {view === 'correlations' && (
@@ -409,7 +458,7 @@ export default function App() {
         <footer className="no-print border-t border-slate-200 dark:border-slate-800 px-4 sm:px-8 py-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="max-w-[1220px] mx-auto flex flex-wrap items-center justify-between gap-2">
             <span>
-              ZetaSHERLOCK · Zero-API · Nothing saved (cleared when browser closes) · MIT License · Link &amp; attribute when used
+              ZetaSHERLOCK · No API keys · Opt-in live RDAP/DoH/RIPEstat · Nothing saved (cleared when browser closes) · MIT License · Link &amp; attribute when used
             </span>
             <span className="font-semibold text-slate-700 dark:text-slate-300">
               Powered by Tekzilver
