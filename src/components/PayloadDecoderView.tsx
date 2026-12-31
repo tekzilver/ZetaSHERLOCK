@@ -422,6 +422,46 @@ export function PayloadDecoderView({
                 </div>
               </div>
 
+              {/* Final Decoded Script / Output (SHOWN FIRST so analysts see decoded code immediately) */}
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {result.wasTransformed
+                        ? `Decoded Script / Output (Safe Inert Text — ${result.layers.length} layer${result.layers.length > 1 ? 's' : ''} unwrapped)`
+                        : 'Decoded Output (No Encoding Layer Unwrapped — Raw Input Shown)'}
+                    </span>
+                    {result.encodingChain.length > 0 && (
+                      <p className="text-[11px] font-mono text-sky-700 dark:text-sky-400 mt-0.5">
+                        {result.encodingChain.join(' → ')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(result.finalOutput, 'decoded-out')}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                  >
+                    {copiedId === 'decoded-out' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedId === 'decoded-out' ? 'Copied' : 'Copy Text'}
+                  </button>
+                </div>
+                {!result.wasTransformed && (
+                  <p className="px-5 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-100 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-300">
+                    No reversible encoding wrapper was auto-detected. If this is Base64, try selecting{' '}
+                    <strong>Force Base64 / Base64URL</strong> in the <strong>Mode</strong> dropdown above
+                    (or paste just the encoded token). Note: strong encryption (AES/RSA) cannot be decrypted without the key.
+                  </p>
+                )}
+                <pre className="p-5 bg-slate-50 dark:bg-slate-950 font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-slate-100 overflow-x-auto whitespace-pre-wrap break-all">
+                  {result.finalOutput}
+                </pre>
+              </div>
+
               {/* What This Script Was Intended To Do */}
               <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
                 <div className="border-b border-slate-100 dark:border-slate-800 pb-3.5">
@@ -471,30 +511,6 @@ export function PayloadDecoderView({
                     ))}
                   </ul>
                 )}
-              </div>
-
-              {/* Final Decoded Output */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Decoded Output (Safe Inert Text)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyText(result.finalOutput, 'decoded-out')}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
-                  >
-                    {copiedId === 'decoded-out' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copiedId === 'decoded-out' ? 'Copied' : 'Copy Text'}
-                  </button>
-                </div>
-                <pre className="p-5 bg-slate-50 dark:bg-slate-950 font-mono text-[12.5px] leading-relaxed text-slate-900 dark:text-slate-100 overflow-x-auto whitespace-pre-wrap break-all">
-                  {result.finalOutput}
-                </pre>
               </div>
 
               {/* Extracted Artifacts for Further Investigation (Full-width triage table) */}
