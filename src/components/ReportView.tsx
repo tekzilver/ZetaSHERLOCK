@@ -452,8 +452,7 @@ export function ReportView({
                     <span className="font-mono break-all">{pl.rawSha256}</span>
                   </p>
                   <pre className="text-[10.5px] font-mono bg-slate-50 border border-slate-200 rounded p-2.5 text-slate-800 whitespace-pre-wrap break-all">
-                    {pl.finalOutput.slice(0, 600)}
-                    {pl.finalOutput.length > 600 ? '…' : ''}
+                    {pl.finalOutput}
                   </pre>
                   {pl.iocs.length > 0 && (
                     <p className="text-[11px] text-slate-700 font-mono break-all">

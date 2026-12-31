@@ -42,12 +42,15 @@ export function PayloadDecoderView({
   setOrganization,
   onSendArtifactsToInvestigate,
 }: PayloadDecoderViewProps) {
-  const [input, setInput] = useState(PAYLOAD_SAMPLES[0].payload);
+  const firstAuto = analysis?.decodedPayloads[0];
+  const [input, setInput] = useState(() => firstAuto?.rawInput ?? '');
   const [forceMode, setForceMode] = useState<DecoderForceMode>('auto');
   const [forceRot13, setForceRot13] = useState(false);
   const [forceReverse, setForceReverse] = useState(false);
   const [defangMode, setDefangMode] = useState(true);
-  const [sourceTag, setSourceTag] = useState<string>('Manual Payload Input');
+  const [sourceTag, setSourceTag] = useState<string>(
+    () => firstAuto?.sourceLabel ?? 'Manual Payload Input'
+  );
   const [showXorScan, setShowXorScan] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -381,6 +384,20 @@ export function PayloadDecoderView({
                 </p>
               )}
             </section>
+          )}
+
+          {/* Clean empty state when no payload has been entered yet */}
+          {!result && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8 text-center">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Ready to decode safely (zero execution)
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 max-w-lg mx-auto">
+                Paste a Base64 string, full Apache/Nginx log entry, PowerShell -EncodedCommand,
+                hex/URL-encoded snippet, or click any Training Sample above. The full decoded script
+                will appear here immediately as plain, inert text.
+              </p>
+            </div>
           )}
 
           {/* Decoded Analysis Results */}
