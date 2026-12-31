@@ -34,6 +34,13 @@ export function InvestigateView({
   const [dragging, setDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
+
+  const scrollToSummary = () => {
+    setTimeout(() => {
+      summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const handleFile = (file: File) => {
     setErrorMsg(null);
@@ -47,6 +54,7 @@ export function InvestigateView({
       setRawInput(text);
       setFileName(file.name);
       onAnalyze(text, file.name);
+      scrollToSummary();
     };
     reader.onerror = () => setErrorMsg('Could not read the selected file.');
     reader.readAsText(file);
@@ -65,6 +73,7 @@ export function InvestigateView({
       setRawInput(droppedText);
       setFileName('');
       onAnalyze(droppedText);
+      scrollToSummary();
     }
   };
 
@@ -75,6 +84,7 @@ export function InvestigateView({
       return;
     }
     onAnalyze(rawInput, fileName || undefined);
+    scrollToSummary();
   };
 
   const handleClear = () => {
@@ -174,6 +184,12 @@ export function InvestigateView({
             setRawInput(e.target.value);
             if (fileName) setFileName('');
           }}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              handleRun();
+            }
+          }}
           placeholder={`Drop any .log / .txt / .json / .csv file here, or paste entries such as:\n\n8.8.8.8\n8.8.4.4\nAS15169\nAS396982\n198.51.100.14 - - [28/Dec/2026:14:21:08 +0000] "GET /.env HTTP/1.1" 404 162 "-" "curl/8.4.0"\nlogin-verify.paypa1-security.com`}
           rows={9}
           spellCheck={false}
@@ -209,7 +225,7 @@ export function InvestigateView({
 
       {/* Live Summary Strip if analysis exists */}
       {analysis && (
-        <section className="space-y-4">
+        <section ref={summaryRef} className="space-y-4 scroll-mt-20">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -341,6 +357,48 @@ export function InvestigateView({
             </div>
           )}
 
+          {/* Immediate preview when artifacts were extracted without multi-item relationships */}
+          {analysis.artifacts.length > 0 && analysis.relationships.length === 0 && (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Extracted Artifact{analysis.artifacts.length > 1 ? 's' : ''} (Offline Analysis)
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('artifacts')}
+                  className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Inspect full details
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {analysis.artifacts.slice(0, 5).map((art) => (
+                  <button
+                    key={art.id}
+                    type="button"
+                    onClick={() => onNavigate('artifacts')}
+                    className="w-full text-left px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                  >
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {formatArtifactType(art.type)}
+                    </p>
+                    <p className="text-sm font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5 break-all">
+                      {art.value}
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                      {art.summary}
+                    </p>
+                  </button>
+                ))}
+              </div>
+              <p className="px-5 py-3 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                Zero-API offline mode: ZetaSHERLOCK does not perform live DNS or WHOIS lookups.
+                Add a second domain, IP, ASN, or log line to correlate relationships.
+              </p>
+            </div>
+          )}
+
           {analysis.artifacts.length === 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-sm text-slate-600 dark:text-slate-400">
               No recognizable IPv4, IPv6, CIDR, ASN, hostname, hash, or User-Agent patterns were
@@ -400,7 +458,10 @@ export function InvestigateView({
             <button
               key={sample.id}
               type="button"
-              onClick={() => onLoadSample(sample.content, sample.fileName)}
+              onClick={() => {
+                onLoadSample(sample.content, sample.fileName);
+                scrollToSummary();
+              }}
               className="text-left p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 transition-colors flex flex-col justify-between gap-3 cursor-pointer"
             >
               <div>
