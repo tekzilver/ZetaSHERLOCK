@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Mail, Printer } from 'lucide-react';
 import { ZETASHERLOCK_GITHUB_URL } from '../data/openSourceData';
+import { useI18n } from '../i18n/I18nContext';
 import type { AnalysisResult } from '../types/forensics';
 import { buildInvestigationEmail } from '../utils/emailExport';
 import {
   exportAnalysisAsCSV,
   exportAnalysisAsJSON,
-  formatArtifactType,
-  formatLogFormat,
   formatTimestamp,
   getAttribution,
 } from '../utils/formatters';
@@ -43,6 +42,7 @@ export function ReportView({
   setNotes,
   onGoInvestigate,
 }: ReportViewProps) {
+  const { t } = useI18n();
   const [attrFormat, setAttrFormat] = useState<'plain' | 'markdown' | 'html' | 'mit'>('plain');
   const [copied, setCopied] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
@@ -59,18 +59,17 @@ export function ReportView({
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center max-w-xl mx-auto mt-8">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          No active investigation to report
+          {t.report.emptyTitle}
         </h2>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Analyze a log file or indicator list first, then return here to customize and print a
-          formal forensic report with MIT License attribution.
+          {t.report.emptyBody}
         </p>
         <button
           type="button"
           onClick={onGoInvestigate}
           className="mt-5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
         >
-          Go to Investigate
+          {t.common.goToInvestigate}
         </button>
       </div>
     );
@@ -90,10 +89,10 @@ export function ReportView({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Printable Investigation Report
+              {t.report.title}
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Customize report metadata below, then print to PDF/paper or export structured data.
+              {t.report.subtitle}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -103,7 +102,7 @@ export function ReportView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Export CSV
+              {t.common.exportCsv}
             </button>
             <button
               type="button"
@@ -111,7 +110,7 @@ export function ReportView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Export JSON
+              {t.common.exportJson}
             </button>
             <button
               type="button"
@@ -119,7 +118,7 @@ export function ReportView({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Mail className="w-3.5 h-3.5" />
-              Email Report
+              {t.common.emailReport}
             </button>
             <button
               type="button"
@@ -127,7 +126,7 @@ export function ReportView({
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              Print / Save PDF
+              {t.report.printSavePdf}
             </button>
           </div>
         </div>
@@ -150,7 +149,7 @@ export function ReportView({
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="md:col-span-2">
             <label htmlFor="rep-title" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              Report Title
+              {t.report.reportTitle}
             </label>
             <input
               id="rep-title"
@@ -162,7 +161,7 @@ export function ReportView({
           </div>
           <div>
             <label htmlFor="rep-ref" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              Case Reference
+              {t.report.caseRef}
             </label>
             <input
               id="rep-ref"
@@ -174,7 +173,7 @@ export function ReportView({
           </div>
           <div>
             <label htmlFor="rep-analyst" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              Analyst Name
+              {t.report.analystName}
             </label>
             <input
               id="rep-analyst"
@@ -187,7 +186,7 @@ export function ReportView({
           </div>
           <div>
             <label htmlFor="rep-org" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              Organization / Unit
+              {t.report.organization}
             </label>
             <input
               id="rep-org"
@@ -200,7 +199,7 @@ export function ReportView({
           </div>
           <div className="md:col-span-3">
             <label htmlFor="rep-notes" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-              Analyst Assessment Notes
+              {t.report.analystNotes}
             </label>
             <input
               id="rep-notes"
@@ -262,7 +261,7 @@ export function ReportView({
         {/* Executive Overview */}
         <section className="space-y-3 print-avoid-break">
           <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-            1. Executive Overview
+            {t.report.sec1}
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border border-slate-200 rounded-lg p-4 bg-slate-50">
             <div>
@@ -270,27 +269,24 @@ export function ReportView({
               <p className="font-mono text-lg font-bold tabular-nums text-slate-900">{analysis.totalLines}</p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">Unique Artifacts</p>
+              <p className="text-[11px] text-slate-500">{t.investigate.statUniqueArtifacts}</p>
               <p className="font-mono text-lg font-bold tabular-nums text-slate-900">{analysis.artifacts.length}</p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">Correlated Pairs</p>
+              <p className="text-[11px] text-slate-500">{t.investigate.statRelationships}</p>
               <p className="font-mono text-lg font-bold tabular-nums text-slate-900">{strongRels.length} / {analysis.relationships.length}</p>
             </div>
             <div>
-              <p className="text-[11px] text-slate-500">Subnet Clusters</p>
-              <p className="font-mono text-lg font-bold tabular-nums text-slate-900">{analysis.subnetClusters.length}</p>
+              <p className="text-[11px] text-slate-500">{t.investigate.statDecodedPayloads}</p>
+              <p className="font-mono text-lg font-bold tabular-nums text-slate-900">{analysis.decodedPayloads.length}</p>
             </div>
           </div>
           <p className="text-xs text-slate-700 leading-relaxed">
-            Detected input formats: {analysis.detectedFormats.map(formatLogFormat).join(', ')}.
-            All parsing, subnet math, RIR allocation lookups, hostname entropy metrics, and
-            User-Agent inspections were executed locally using embedded open-source standards
-            (RFCs, IANA registries, and published public prefix lists) without querying external APIs.
+            {analysis.detectedFormats.map((f) => t.logFormats[f]).join(', ')}.
           </p>
           {notes && (
             <div className="text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded-lg p-3.5 leading-relaxed">
-              <strong className="font-semibold">Analyst Notes: </strong>
+              <strong className="font-semibold">{t.report.analystNotes}: </strong>
               {notes}
             </div>
           )}
@@ -299,34 +295,41 @@ export function ReportView({
         {/* Artifact Inventory Table */}
         <section className="space-y-3">
           <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-            2. Extracted Artifact Inventory
+            {t.report.sec2}
           </h2>
           <table className="w-full text-left border border-slate-200 text-xs">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-200">
-                <th className="py-2 px-3 font-semibold text-slate-700">Type</th>
-                <th className="py-2 px-3 font-semibold text-slate-700">Value</th>
-                <th className="py-2 px-3 font-semibold text-slate-700">Open-Source Summary</th>
-                <th className="py-2 px-3 font-semibold text-slate-700 text-right">Hits</th>
+                <th className="py-2 px-3 font-semibold text-slate-700">{t.artifacts.colType}</th>
+                <th className="py-2 px-3 font-semibold text-slate-700">{t.report.colOrigin}</th>
+                <th className="py-2 px-3 font-semibold text-slate-700">{t.report.colValue}</th>
+                <th className="py-2 px-3 font-semibold text-slate-700">{t.report.colSummary}</th>
+                <th className="py-2 px-3 font-semibold text-slate-700 text-end">{t.artifacts.colHits}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {analysis.artifacts.map((a) => (
-                <tr key={a.id} className="print-avoid-break">
-                  <td className="py-2 px-3 whitespace-nowrap text-slate-600 align-top">
-                    {formatArtifactType(a.type)}
-                  </td>
-                  <td className="py-2 px-3 font-mono text-[11px] text-slate-900 break-all align-top">
-                    {a.value}
-                  </td>
-                  <td className="py-2 px-3 text-slate-700 align-top">
-                    {a.summary}
-                  </td>
-                  <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 align-top">
-                    {a.count}
-                  </td>
-                </tr>
-              ))}
+              {analysis.artifacts.map((a) => {
+                const originText = t.origin[a.origin ?? 'raw_log'];
+                return (
+                  <tr key={a.id} className="print-avoid-break">
+                    <td className="py-2 px-3 whitespace-nowrap text-slate-600 align-top">
+                      {t.artifactTypes[a.type]}
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap text-slate-600 align-top">
+                      {originText}
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-900 break-all align-top">
+                      {a.url?.defanged ?? a.value}
+                    </td>
+                    <td className="py-2 px-3 text-slate-700 align-top">
+                      {a.summary}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-800 align-top">
+                      {a.count}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -335,7 +338,7 @@ export function ReportView({
         {analysis.subnetClusters.length > 0 && (
           <section className="space-y-3 print-avoid-break">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-              3. Network & Subnet Groupings
+              {t.report.sec3}
             </h2>
             <table className="w-full text-left border border-slate-200 text-xs">
               <thead>
@@ -368,7 +371,7 @@ export function ReportView({
         {analysis.relationships.length > 0 && (
           <section className="space-y-3">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-              4. Relationship & Attribution Assessment
+              {t.report.sec4}
             </h2>
             <div className="space-y-3">
               {(strongRels.length > 0 ? strongRels : analysis.relationships.slice(0, 8))
@@ -408,7 +411,7 @@ export function ReportView({
         {uniqueCmds.length > 0 && (
           <section className="space-y-2.5 print-avoid-break">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-              5. Recommended Independent Verification Commands
+              {t.report.sec5}
             </h2>
             <p className="text-xs text-slate-600">
               Because ZetaSHERLOCK intentionally uses no external APIs, confirm live BGP origin,
@@ -424,7 +427,7 @@ export function ReportView({
         {analysis.decodedPayloads && analysis.decodedPayloads.length > 0 && (
           <section className="space-y-3">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wide">
-              6. Static Encoded Payload Analysis (Zero-Execution)
+              {t.report.sec6}
             </h2>
             <p className="text-xs text-slate-600">
               The following encoded or obfuscated strings were detected in the submitted logs and
@@ -470,7 +473,7 @@ export function ReportView({
         <footer className="pt-6 border-t-2 border-slate-900 space-y-3 print-avoid-break">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold uppercase tracking-wide text-slate-900">
-              MIT License &amp; Required Attribution (Link Back)
+              {t.report.attributionTitle}
             </h2>
             <div className="no-print flex items-center gap-2">
               {(['plain', 'markdown', 'html', 'mit'] as const).map((fmt) => (

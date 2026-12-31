@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Search } from 'lucide-react';
 import { ZETASHERLOCK_GITHUB_URL } from '../data/openSourceData';
+import { useI18n } from '../i18n/I18nContext';
 import { getAttribution } from '../utils/formatters';
 
 interface GuideChapter {
@@ -257,6 +258,7 @@ const GUIDE_CHAPTERS: GuideChapter[] = [
 ];
 
 export function GuideView() {
+  const { t, lang } = useI18n();
   const [search, setSearch] = useState('');
   const [attrFormat, setAttrFormat] = useState<'plain' | 'markdown' | 'html' | 'mit'>('markdown');
   const [copied, setCopied] = useState(false);
@@ -289,21 +291,26 @@ export function GuideView() {
     <div className="space-y-8 max-w-4xl">
       <div className="space-y-3">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          User Guide & Forensic Concepts
+          {t.guide.title}
         </h2>
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-          Complete reference explaining how to use ZetaSHERLOCK and every networking, log-parsing,
-          and attribution concept behind its offline analysis engine.
+          {t.guide.subtitle}
         </p>
 
+        {lang !== 'en' && (
+          <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-900/50 text-xs text-sky-900 dark:text-sky-200 leading-relaxed">
+            {t.guide.englishNotice}
+          </div>
+        )}
+
         <div className="relative max-w-md pt-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-[calc(50%+2px)] -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-[calc(50%+2px)] -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search concepts (e.g. CIDR, entropy, BGP, Tor, PTR)..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600/30"
+            placeholder={t.guide.searchPlaceholder}
+            className="w-full ps-9 pe-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600/30"
           />
         </div>
       </div>

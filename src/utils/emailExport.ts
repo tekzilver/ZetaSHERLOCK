@@ -74,7 +74,26 @@ export function buildInvestigationEmail(params: {
     '----------------------------',
     ...analysis.artifacts
       .slice(0, 25)
-      .map((a) => `- [${formatArtifactType(a.type)}] ${a.value} (${a.summary})`),
+      .map((a) => {
+        const tag =
+          a.origin === 'decoded_payload'
+            ? ' [from payload]'
+            : a.origin === 'http_request'
+              ? ' [HTTP request]'
+              : '';
+        return `- [${formatArtifactType(a.type)}]${tag} ${a.url?.defanged ?? a.value} (${a.summary})`;
+      }),
+    '',
+    analysis.decodedPayloads.length > 0 ? 'DECODED PAYLOAD FINDINGS' : '',
+    analysis.decodedPayloads.length > 0 ? '------------------------' : '',
+    ...analysis.decodedPayloads
+      .slice(0, 8)
+      .map(
+        (pl) =>
+          `- [${pl.riskLevel}] ${pl.primaryObjective} (${pl.detectedLanguage}; ${
+            pl.encodingChain.join(' -> ') || 'static'
+          }) — ${pl.intentNarrative}`
+      ),
     '',
     strongRels.length > 0 ? 'KEY RELATIONSHIPS' : '',
     strongRels.length > 0 ? '-----------------' : '',
@@ -93,14 +112,19 @@ export function buildInvestigationEmail(params: {
 
   const artifactsRowsHtml = analysis.artifacts
     .slice(0, 30)
-    .map(
-      (a) =>
-        `<tr>
+    .map((a) => {
+      const originBadge =
+        a.origin === 'decoded_payload'
+          ? ' <span style="color:#b91c1c;font-size:10px;">(from payload)</span>'
+          : a.origin === 'http_request'
+            ? ' <span style="color:#4338ca;font-size:10px;">(HTTP request)</span>'
+            : '';
+      return `<tr>
           <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:12px;white-space:nowrap;">${escapeHtml(formatArtifactType(a.type))}</td>
-          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:12px;color:#0f172a;word-break:break-all;">${escapeHtml(a.value)}</td>
+          <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-family:monospace;font-size:12px;color:#0f172a;word-break:break-all;">${escapeHtml(a.url?.defanged ?? a.value)}${originBadge}</td>
           <td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#334155;">${escapeHtml(a.summary)}</td>
-        </tr>`
-    )
+        </tr>`;
+    })
     .join('');
 
   const relsHtml = strongRels

@@ -7,13 +7,16 @@ import {
 import type {
   ASNDetails,
   AnalysisResult,
+  ArtifactOrigin,
   ArtifactRelationship,
   ArtifactType,
+  FilePathDetails,
   ForensicArtifact,
   HashDetails,
   HostnameDetails,
   LogFormatType,
   ParsedLogEntry,
+  PayloadAnalysisResult,
   RelationshipStrength,
   UserAgentDetails,
 } from '../types/forensics';
@@ -26,7 +29,7 @@ import {
   isValidIPv4,
   isValidIPv6,
 } from './ipMath';
-import { scanLogLinesForPayloads } from './payloadDecoder';
+import { defangIOC, scanLogLinesForPayloads } from './payloadDecoder';
 
 /* -------------------- Entropy & String Similarity -------------------- */
 
@@ -572,6 +575,18 @@ export function runForensicAnalysis(
   const formatSet = new Set<LogFormatType>();
   const logEntries: ParsedLogEntry[] = [];
 
+  // Safely detect and statically decode embedded encoded payloads in log lines FIRST
+  // so their extracted URLs, domains, IPs, files, ASNs, and hashes enter the full graph & inventory.
+  const decodedPayloads = scanLogLinesForPayloads(lines);
+  const payloadsByLine = new Map<number, PayloadAnalysisResult[]>();
+  for (const pl of decodedPayloads) {
+    if (pl.lineNumber !== undefined) {
+      const list = payloadsByLine.get(pl.lineNumber) ?? [];
+      list.push(pl);
+      payloadsByLine.set(pl.lineNumber, list);
+    }
+  }
+
   // Map key `${type}:${normalized}` -> artifact builder
   const artifactMap = new Map<
     string,
@@ -582,17 +597,33 @@ export function runForensicAnalysis(
       count: number;
       lineNumbers: Set<number>;
       contexts: Set<string>;
+      origin: ArtifactOrigin;
+      originDetails: Set<string>;
+      filePathRole?: FilePathDetails['role'];
+      payloadData?: PayloadAnalysisResult;
     }
   >();
+
+  const mergeOrigin = (prev: ArtifactOrigin, next: ArtifactOrigin): ArtifactOrigin => {
+    if (prev === next) return prev;
+    return 'both';
+  };
 
   const register = (
     type: ArtifactType,
     normValue: string,
     rawValue: string,
     lineNo: number,
-    context?: string
+    context?: string,
+    meta?: {
+      origin?: ArtifactOrigin;
+      originDetail?: string;
+      filePathRole?: FilePathDetails['role'];
+      payloadData?: PayloadAnalysisResult;
+    }
   ): string => {
     const key = `${type}::${normValue}`;
+    const origin = meta?.origin ?? 'raw_log';
     let existing = artifactMap.get(key);
     if (!existing) {
       existing = {
@@ -602,12 +633,27 @@ export function runForensicAnalysis(
         count: 0,
         lineNumbers: new Set(),
         contexts: new Set(),
+        origin,
+        originDetails: new Set(),
+        filePathRole: meta?.filePathRole,
+        payloadData: meta?.payloadData,
       };
       artifactMap.set(key, existing);
+    } else {
+      existing.origin = mergeOrigin(existing.origin, origin);
+      if (meta?.filePathRole === 'Written / Dropped File') {
+        existing.filePathRole = meta.filePathRole;
+      }
+      if (meta?.payloadData && !existing.payloadData) {
+        existing.payloadData = meta.payloadData;
+      }
     }
     existing.count += 1;
     existing.lineNumbers.add(lineNo);
     if (context && existing.contexts.size < 4) existing.contexts.add(context);
+    if (meta?.originDetail && existing.originDetails.size < 4) {
+      existing.originDetails.add(meta.originDetail);
+    }
     return key;
   };
 
@@ -727,8 +773,156 @@ export function runForensicAnalysis(
     }
 
     entry.artifactIds = Array.from(lineArtifactIds);
+
+    // 9. Register requested HTTP endpoint when a payload is attached or the path targets a script/sensitive file
+    const linePayloads = payloadsByLine.get(lineNo) ?? [];
+    if (entry.path) {
+      const cleanPath = entry.path.split('?')[0].split('#')[0].trim();
+      const isSuspiciousPath =
+        /\.(?:php\d?|phtml|phar|aspx?|jsp|jspx|cgi|sh|pl|py|env|bak|sql|conf|ini|htaccess)$/i.test(
+          cleanPath
+        ) || /\/(?:\.env|\.git|wp-login|xmlrpc|phpmyadmin|admin|shell|cmd|eval|upload|lock\d+)/i.test(cleanPath);
+      if (cleanPath && cleanPath !== '/' && (linePayloads.length > 0 || isSuspiciousPath)) {
+        const epId = register('file_path', cleanPath, cleanPath, lineNo, contextSnippet, {
+          origin: 'http_request',
+          originDetail: `HTTP ${entry.method ?? 'REQUEST'} endpoint on Line ${lineNo}${
+            entry.statusCode ? ` (status ${entry.statusCode})` : ''
+          }`,
+          filePathRole: 'Requested Endpoint',
+        });
+        lineArtifactIds.add(epId);
+      }
+    }
+
+    entry.artifactIds = Array.from(lineArtifactIds);
     logEntries.push(entry);
   });
+
+  // Track exact causal links emitted from each decoded payload
+  interface PayloadCausalGroup {
+    payloadArtifactId: string;
+    payload: PayloadAnalysisResult;
+    lineNumber: number;
+    sourceIpIds: string[];
+    endpointIds: string[];
+    extractedIds: string[];
+  }
+  const payloadCausalGroups: PayloadCausalGroup[] = [];
+  const lineEntryMap = new Map<number, ParsedLogEntry>();
+  for (const e of logEntries) lineEntryMap.set(e.lineNumber, e);
+
+  for (const pl of decodedPayloads) {
+    const lineNo = pl.lineNumber ?? 1;
+    const entry = lineEntryMap.get(lineNo);
+    const contextSnippet =
+      entry?.raw
+        ? entry.raw.length > 140
+          ? `${entry.raw.slice(0, 140)}…`
+          : entry.raw
+        : pl.finalOutput.slice(0, 140);
+    const originDetail = pl.sourceLabel
+      ? `Decoded from ${pl.sourceLabel} (${pl.encodingChain.join(' → ') || 'static text'})`
+      : `Decoded statically on Line ${lineNo}`;
+
+    const plArtId = register('payload', pl.id, pl.primaryObjective, lineNo, contextSnippet, {
+      origin: 'decoded_payload',
+      originDetail,
+      payloadData: pl,
+    });
+
+    const extractedIds: string[] = [];
+    for (const ioc of pl.iocs) {
+      let id: string | null = null;
+      if (ioc.type === 'IPv4' && isValidIPv4(ioc.raw)) {
+        id = register('ipv4', ioc.raw, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+        });
+      } else if (ioc.type === 'IPv6' && isValidIPv6(ioc.raw)) {
+        const info = analyzeIPv6(ioc.raw);
+        id = register('ipv6', info.normalized, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+        });
+      } else if (ioc.type === 'ASN') {
+        const num = Number(ioc.raw.replace(/^AS/i, ''));
+        if (!Number.isNaN(num) && num <= 4294967295) {
+          id = register('asn', `AS${num}`, `AS${num}`, lineNo, pl.finalOutput.slice(0, 140), {
+            origin: 'decoded_payload',
+            originDetail,
+          });
+        }
+      } else if (ioc.type === 'Domain') {
+        const clean = ioc.raw.trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+        if (clean && !isValidIPv4(clean)) {
+          id = register('hostname', clean, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+            origin: 'decoded_payload',
+            originDetail,
+          });
+        }
+      } else if (ioc.type === 'URL') {
+        id = register('url', ioc.raw, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+        });
+      } else if (ioc.type === 'Hash') {
+        id = register('hash', ioc.raw.toLowerCase(), ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+        });
+      } else if (ioc.type === 'File Path') {
+        const role: FilePathDetails['role'] = /write|permission|dropped|backdoor/i.test(
+          `${ioc.context ?? ''} ${ioc.whyInvestigate}`
+        )
+          ? 'Written / Dropped File'
+          : 'Referenced Path';
+        id = register('file_path', ioc.raw, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+          filePathRole: role,
+        });
+      } else if (ioc.type === 'User-Agent') {
+        id = register('user_agent', ioc.raw, ioc.raw, lineNo, pl.finalOutput.slice(0, 140), {
+          origin: 'decoded_payload',
+          originDetail,
+        });
+      }
+
+      if (id && !extractedIds.includes(id)) {
+        extractedIds.push(id);
+      }
+    }
+
+    const sourceIpIds: string[] = [];
+    const endpointIds: string[] = [];
+    if (entry) {
+      if (entry.sourceIp) {
+        const ipKey = entry.sourceIp.includes(':')
+          ? `ipv6::${analyzeIPv6(entry.sourceIp).normalized}`
+          : `ipv4::${entry.sourceIp}`;
+        if (artifactMap.has(ipKey)) sourceIpIds.push(ipKey);
+      }
+      if (entry.path) {
+        const cleanPath = entry.path.split('?')[0].split('#')[0].trim();
+        const epKey = `file_path::${cleanPath}`;
+        if (artifactMap.has(epKey)) endpointIds.push(epKey);
+      }
+      const nextArtIds = new Set(entry.artifactIds);
+      nextArtIds.add(plArtId);
+      for (const eid of extractedIds) nextArtIds.add(eid);
+      entry.artifactIds = Array.from(nextArtIds);
+      entry.payloadIds = [...(entry.payloadIds ?? []), pl.id];
+    }
+
+    payloadCausalGroups.push({
+      payloadArtifactId: plArtId,
+      payload: pl,
+      lineNumber: lineNo,
+      sourceIpIds,
+      endpointIds,
+      extractedIds,
+    });
+  }
 
   // Build rich ForensicArtifact objects
   const artifacts: ForensicArtifact[] = [];
@@ -738,6 +932,9 @@ export function runForensicAnalysis(
     cidr: 0,
     asn: 0,
     hostname: 0,
+    url: 0,
+    file_path: 0,
+    payload: 0,
     user_agent: 0,
     hash: 0,
   };
@@ -753,15 +950,25 @@ export function runForensicAnalysis(
       lineNumbers: Array.from(item.lineNumbers).sort((a, b) => a - b),
       sourceContext: Array.from(item.contexts),
       summary: '',
+      origin: item.origin,
+      originDetail: Array.from(item.originDetails)[0],
       tags: [],
     };
+
+    if (item.origin === 'decoded_payload') base.tags.push('Decoded Payload');
+    else if (item.origin === 'http_request') base.tags.push('HTTP Request');
+    else if (item.origin === 'both') base.tags.push('Raw + Payload');
 
     if (item.type === 'ipv4') {
       const d = analyzeIPv4(item.value);
       base.ipv4 = d;
+      const rolePrefix =
+        item.origin === 'decoded_payload'
+          ? 'Inside payload · '
+          : '';
       base.summary = d.knownPrefix
-        ? `${d.knownPrefix.org} · ${d.knownPrefix.category} · ${d.rir}`
-        : `${d.rfcScope} · ${d.rir}`;
+        ? `${rolePrefix}${d.knownPrefix.org} · ${d.knownPrefix.category} · ${d.rir}`
+        : `${rolePrefix}${d.rfcScope} · ${d.rir}`;
       if (!d.isPublic) base.tags.push(d.rfcRef);
       if (d.knownPrefix) base.tags.push(d.knownPrefix.org, `AS${d.knownPrefix.asn}`);
       base.tags.push(d.rir);
@@ -795,10 +1002,71 @@ export function runForensicAnalysis(
       const d = analyzeHostname(item.rawValue);
       base.hostname = d;
       base.displayLabel = item.rawValue;
-      base.summary = `Root: ${d.registrableDomain} · Entropy ${d.entropy} (${d.entropyAssessment})`;
+      base.summary =
+        item.origin === 'decoded_payload'
+          ? `Extracted from payload · Root: ${d.registrableDomain} · Entropy ${d.entropy}`
+          : `Root: ${d.registrableDomain} · Entropy ${d.entropy} (${d.entropyAssessment})`;
       if (d.isPunycode || d.hasNonAscii) base.tags.push('IDN / Punycode');
       if (d.entropyAssessment.startsWith('High')) base.tags.push('High Entropy');
       if (d.suspiciousKeywords.length > 0) base.tags.push('Sensitive Keyword');
+    } else if (item.type === 'url') {
+      let scheme = 'url';
+      let host = '';
+      let path = '/';
+      try {
+        const parsed = new URL(item.rawValue);
+        scheme = parsed.protocol.replace(/:$/, '').toLowerCase();
+        host = parsed.hostname.toLowerCase();
+        path = `${parsed.pathname}${parsed.search}`;
+      } catch {
+        const m = item.rawValue.match(/^([a-z]+):\/\/([^/?#]+)([^#]*)?/i);
+        if (m) {
+          scheme = m[1].toLowerCase();
+          host = m[2].toLowerCase();
+          path = m[3] || '/';
+        }
+      }
+      const defanged = defangIOC(item.rawValue);
+      base.url = { normalized: item.rawValue, defanged, scheme, host, path };
+      base.displayLabel = defanged.length > 48 ? `${defanged.slice(0, 46)}…` : defanged;
+      base.summary = `Remote endpoint inside decoded payload · Host: ${host || 'unknown'}`;
+      base.tags.push(scheme.toUpperCase());
+    } else if (item.type === 'file_path') {
+      const role = item.filePathRole ?? 'Referenced Path';
+      const isExec = /\.(?:php\d?|phtml|phar|aspx?|jsp|jspx|cgi|sh|pl|py|htaccess|exe|ps1|bat)$/i.test(
+        item.value
+      );
+      base.filePath = {
+        path: item.value,
+        role,
+        isExecutableWebExt: isExec,
+      };
+      base.displayLabel = item.value;
+      base.summary = `${role}${isExec ? ' · Executable script extension' : ''}`;
+      base.tags.push(role);
+      if (isExec) base.tags.push('Executable');
+    } else if (item.type === 'payload' && item.payloadData) {
+      const pl = item.payloadData;
+      base.value = pl.primaryObjective;
+      base.displayLabel = pl.primaryObjective;
+      base.payload = {
+        payloadId: pl.id,
+        lineNumber: pl.lineNumber,
+        riskLevel: pl.riskLevel,
+        detectedLanguage: pl.detectedLanguage,
+        primaryObjective: pl.primaryObjective,
+        intentNarrative: pl.intentNarrative,
+        encodingChain: pl.encodingChain,
+        rawSha256: pl.rawSha256,
+        finalSha256: pl.finalSha256,
+        findingLabels: pl.findings.map((f) => f.label),
+        sourceLabel: pl.sourceLabel,
+        extractedIocCount: pl.iocs.length,
+      };
+      base.summary = `${pl.riskLevel} risk · ${pl.detectedLanguage} · ${
+        pl.encodingChain.join(' → ') || 'Static text'
+      }`;
+      base.tags.push(`Risk: ${pl.riskLevel}`, pl.detectedLanguage);
     } else if (item.type === 'user_agent') {
       const d = analyzeUserAgent(item.value);
       base.userAgent = d;
@@ -806,7 +1074,7 @@ export function runForensicAnalysis(
         d.browser !== 'Unknown'
           ? `${d.browser}${d.browserVersion !== '—' ? ` ${d.browserVersion}` : ''}${d.os !== 'Unknown' ? ` · ${d.os}` : ''}`
           : d.raw.slice(0, 52);
-      base.summary = d.riskHint;
+      base.summary = `${d.riskHint} (client-supplied header, spoofable)`;
       base.tags.push(d.deviceType);
       if (d.anomalies.length > 0) base.tags.push('Anomaly');
     } else if (item.type === 'hash') {
@@ -820,15 +1088,19 @@ export function runForensicAnalysis(
     artifacts.push(base);
   }
 
-  // Sort artifacts cleanly: IPs, CIDRs, ASNs, Hostnames, UAs, Hashes
+  // Sort artifacts by forensic priority so IPs, decoded payloads, URLs, domains, and files appear first;
+  // spoofable HTTP User-Agent headers stay last.
   const order: Record<ArtifactType, number> = {
     ipv4: 0,
     ipv6: 1,
-    cidr: 2,
-    asn: 3,
+    payload: 2,
+    url: 3,
     hostname: 4,
-    user_agent: 5,
-    hash: 6,
+    file_path: 5,
+    cidr: 6,
+    asn: 7,
+    hash: 8,
+    user_agent: 9,
   };
   artifacts.sort((a, b) => {
     const diff = order[a.type] - order[b.type];
@@ -836,14 +1108,11 @@ export function runForensicAnalysis(
     return b.count - a.count || a.value.localeCompare(b.value);
   });
 
-  // Compute pairwise relationships (cap to 45 artifacts for instant browser responsiveness)
-  const relationships = computeRelationships(artifacts, logEntries);
+  // Compute pairwise & causal payload relationships
+  const relationships = computeRelationships(artifacts, logEntries, payloadCausalGroups);
 
   // Build subnet clusters (IPv4 /24 & IPv6 /48 grouping)
   const subnetClusters = buildSubnetClusters(artifacts);
-
-  // Safely detect and statically decode embedded encoded payloads in log lines
-  const decodedPayloads = scanLogLinesForPayloads(lines);
 
   return {
     id: `case-${Date.now()}`,
@@ -903,13 +1172,220 @@ function buildSubnetClusters(artifacts: ForensicArtifact[]) {
 
 function computeRelationships(
   artifacts: ForensicArtifact[],
-  logEntries: ParsedLogEntry[]
+  logEntries: ParsedLogEntry[],
+  payloadCausalGroups: Array<{
+    payloadArtifactId: string;
+    payload: PayloadAnalysisResult;
+    lineNumber: number;
+    sourceIpIds: string[];
+    endpointIds: string[];
+    extractedIds: string[];
+  }> = []
 ): ArtifactRelationship[] {
   const results: ArtifactRelationship[] = [];
-  const cap = Math.min(artifacts.length, 40);
-  const subset = artifacts.slice(0, cap);
+  const emittedPairs = new Set<string>();
+  const artById = new Map<string, ForensicArtifact>();
+  for (const a of artifacts) artById.set(a.id, a);
 
-  // Build quick line co-occurrence lookup
+  const lineEntryByNo = new Map<number, ParsedLogEntry>();
+  for (const e of logEntries) lineEntryByNo.set(e.lineNumber, e);
+
+  const pairKey = (idA: string, idB: string) => (idA < idB ? `${idA}||${idB}` : `${idB}||${idA}`);
+  const addRel = (rel: ArtifactRelationship | null) => {
+    if (!rel) return;
+    const pk = pairKey(rel.sourceId, rel.targetId);
+    if (emittedPairs.has(pk)) return;
+    emittedPairs.add(pk);
+    results.push(rel);
+  };
+
+  // 1. Causal links from decoded payloads & HTTP requests (highest forensic signal)
+  for (const grp of payloadCausalGroups) {
+    const plArt = artById.get(grp.payloadArtifactId);
+    if (!plArt) continue;
+    const pl = grp.payload;
+    const entry = lineEntryByNo.get(grp.lineNumber);
+    const highOrMed = pl.riskLevel === 'High' || pl.riskLevel === 'Medium';
+    const plStrength: RelationshipStrength = highOrMed ? 'strong' : 'moderate';
+    const httpMeta =
+      entry?.method && entry?.path
+        ? `${entry.method} ${entry.path.split('?')[0]}${entry.statusCode ? ` (HTTP ${entry.statusCode})` : ''}`
+        : `Line ${grp.lineNumber}`;
+
+    // Source IP → Decoded Payload
+    for (const ipId of grp.sourceIpIds) {
+      const ipArt = artById.get(ipId);
+      if (!ipArt) continue;
+      addRel({
+        id: `rel::${ipArt.id}::${plArt.id}`,
+        sourceId: ipArt.id,
+        targetId: plArt.id,
+        sourceValue: ipArt.displayLabel,
+        targetValue: plArt.displayLabel,
+        sourceType: ipArt.type,
+        targetType: 'payload',
+        pairKind: 'IP → Payload',
+        strength: plStrength,
+        verdictTitle: `Submitted encoded payload (${pl.riskLevel} risk)`,
+        sameSubnetOrNetwork: false,
+        sharedAttributes: [`Line ${grp.lineNumber}`, pl.detectedLanguage, `Risk: ${pl.riskLevel}`],
+        supportingEvidence: [
+          `${ipArt.value} issued ${httpMeta} carrying an encoded payload decoded via ${pl.encodingChain.join(' → ') || 'static inspection'}.`,
+          pl.intentNarrative,
+        ],
+        caveatsAgainstRelation: [
+          'The source IP reflects the HTTP client observed in the log. Attackers frequently operate through VPNs, proxies, or compromised third-party hosts.',
+        ],
+        coOccurrenceLines: [grp.lineNumber],
+        recommendedChecks: [
+          `whois -h whois.cymru.com " -v ${ipArt.value}"`,
+          'Inspect all requests from this IP across access, firewall, and WAF logs around the timestamp.',
+        ],
+        metricBadge: pl.riskLevel,
+      });
+    }
+
+    // Source IP → Requested HTTP Endpoint
+    for (const epId of grp.endpointIds) {
+      const epArt = artById.get(epId);
+      if (!epArt) continue;
+      for (const ipId of grp.sourceIpIds) {
+        const ipArt = artById.get(ipId);
+        if (!ipArt) continue;
+        addRel({
+          id: `rel::${ipArt.id}::${epArt.id}`,
+          sourceId: ipArt.id,
+          targetId: epArt.id,
+          sourceValue: ipArt.displayLabel,
+          targetValue: epArt.displayLabel,
+          sourceType: ipArt.type,
+          targetType: 'file_path',
+          pairKind: 'IP → Endpoint',
+          strength: plStrength,
+          verdictTitle: `Targeted ${epArt.value}${entry?.statusCode ? ` (HTTP ${entry.statusCode})` : ''}`,
+          sameSubnetOrNetwork: false,
+          sharedAttributes: [`Line ${grp.lineNumber}`, entry?.method ?? 'HTTP'],
+          supportingEvidence: [
+            `${ipArt.value} sent ${httpMeta} which contained an encoded payload.`,
+          ],
+          caveatsAgainstRelation: [
+            'A 200 status code means the server responded successfully; inspect the web root and application logs to confirm whether the payload executed.',
+          ],
+          coOccurrenceLines: [grp.lineNumber],
+          recommendedChecks: [`Check server filesystem and access logs for ${epArt.value}.`],
+          metricBadge: entry?.statusCode ? `HTTP ${entry.statusCode}` : 'Endpoint',
+        });
+      }
+
+      // Requested Endpoint → Decoded Payload
+      addRel({
+        id: `rel::${epArt.id}::${plArt.id}`,
+        sourceId: epArt.id,
+        targetId: plArt.id,
+        sourceValue: epArt.displayLabel,
+        targetValue: plArt.displayLabel,
+        sourceType: 'file_path',
+        targetType: 'payload',
+        pairKind: 'Endpoint → Payload',
+        strength: 'strong',
+        verdictTitle: `Endpoint received encoded ${pl.detectedLanguage} payload`,
+        sameSubnetOrNetwork: false,
+        sharedAttributes: [`Line ${grp.lineNumber}`, pl.sourceLabel ?? 'Encoded payload'],
+        supportingEvidence: [
+          `Encoded payload (${pl.encodingChain.join(' → ') || 'static text'}) was extracted directly from the request to ${epArt.value}.`,
+        ],
+        caveatsAgainstRelation: [
+          'Examine whether the endpoint itself is an unauthorized webshell/backdoor or a vulnerable legitimate script receiving attacker input.',
+        ],
+        coOccurrenceLines: [grp.lineNumber],
+        recommendedChecks: [`Inspect source code and modification timestamp of ${epArt.value}.`],
+        metricBadge: 'Carried',
+      });
+    }
+
+    // Decoded Payload → Extracted IOCs (URL, Domain, IP, ASN, Hash, Dropped File Path)
+    for (const extId of grp.extractedIds) {
+      const extArt = artById.get(extId);
+      if (!extArt) continue;
+      if (extArt.type === 'user_agent') continue; // Don't clutter with UA flags here
+
+      const isDropped = extArt.type === 'file_path' && extArt.filePath?.role === 'Written / Dropped File';
+      const pairKind =
+        extArt.type === 'url'
+          ? 'Payload → URL'
+          : extArt.type === 'hostname'
+            ? 'Payload → Domain'
+            : extArt.type === 'file_path'
+              ? isDropped
+                ? 'Payload → Dropped File'
+                : 'Payload → File'
+              : extArt.type === 'ipv4' || extArt.type === 'ipv6'
+                ? 'Payload → IP'
+                : extArt.type === 'asn'
+                  ? 'Payload → ASN'
+                  : 'Payload → Hash';
+
+      const verdictTitle =
+        extArt.type === 'url'
+          ? `Payload contacts remote URL`
+          : extArt.type === 'hostname'
+            ? `Payload references domain ${extArt.value}`
+            : isDropped
+              ? `Payload writes/modifies ${extArt.value}`
+              : extArt.type === 'file_path'
+                ? `Payload references path ${extArt.value}`
+                : extArt.type === 'ipv4' || extArt.type === 'ipv6'
+                  ? `Payload embeds IP ${extArt.value}`
+                  : `Payload references ${extArt.displayLabel}`;
+
+      const checks: string[] = [];
+      if (extArt.type === 'hostname') {
+        checks.push(`whois ${extArt.hostname?.registrableDomain ?? extArt.value}`);
+        checks.push(`dig +short A ${extArt.value} AAAA ${extArt.value}`);
+      } else if (extArt.type === 'ipv4' || extArt.type === 'ipv6') {
+        checks.push(`whois -h whois.cymru.com " -v ${extArt.value}"`);
+      } else if (extArt.type === 'file_path') {
+        checks.push(`Check web root and adjacent directories for ${extArt.value} and preserve its SHA-256 hash.`);
+      } else if (extArt.type === 'url') {
+        checks.push(`Query proxy, firewall, and DNS logs for outbound requests to ${extArt.url?.host || extArt.value}.`);
+      }
+
+      addRel({
+        id: `rel::${plArt.id}::${extArt.id}`,
+        sourceId: plArt.id,
+        targetId: extArt.id,
+        sourceValue: plArt.displayLabel,
+        targetValue: extArt.url?.defanged ?? extArt.displayLabel,
+        sourceType: 'payload',
+        targetType: extArt.type,
+        pairKind,
+        strength: highOrMed ? 'strong' : 'moderate',
+        verdictTitle,
+        sameSubnetOrNetwork: false,
+        sharedAttributes: [
+          `Line ${grp.lineNumber}`,
+          pl.sourceLabel ?? 'Decoded payload',
+          pl.riskLevel,
+        ],
+        supportingEvidence: [
+          `Extracted directly from the statically decoded output of ${pl.sourceLabel ?? `Line ${grp.lineNumber}`} (${pl.encodingChain.join(' → ') || 'static text'}).`,
+          extArt.originDetail ?? extArt.summary,
+        ],
+        caveatsAgainstRelation: [
+          extArt.type === 'url' || extArt.type === 'hostname'
+            ? 'Remote URLs or domains embedded in a payload show intended fetch/callback targets; confirm in outbound DNS/firewall logs whether the server actually reached them.'
+            : 'Static extraction confirms the indicator appears inside the payload text; verify on the affected host whether the operation succeeded.',
+        ],
+        coOccurrenceLines: [grp.lineNumber],
+        recommendedChecks: checks,
+        metricBadge: isDropped ? 'Writes' : 'Extracted',
+      });
+    }
+  }
+
+  // 2. Build quick line co-occurrence lookup
+  const cap = Math.min(artifacts.length, 60);
+  const subset = artifacts.slice(0, cap);
   const lineIndex = new Map<string, Set<number>>();
   for (const e of logEntries) {
     for (const id of e.artifactIds) {
@@ -935,11 +1411,18 @@ function computeRelationships(
     for (let j = i + 1; j < subset.length; j++) {
       const a = subset[i];
       const b = subset[j];
+      const pk = pairKey(a.id, b.id);
+      if (emittedPairs.has(pk)) continue;
       const coLines = getCoLines(a.id, b.id);
 
       let rel: ArtifactRelationship | null = null;
 
-      if (a.type === 'ipv4' && b.type === 'ipv4' && a.ipv4 && b.ipv4) {
+      // Exact URL → Hostname relation
+      if (a.type === 'url' && b.type === 'hostname' && a.url?.host === b.value.toLowerCase()) {
+        rel = compareUrlAndHostname(a, b, coLines);
+      } else if (a.type === 'hostname' && b.type === 'url' && b.url?.host === a.value.toLowerCase()) {
+        rel = compareUrlAndHostname(b, a, coLines);
+      } else if (a.type === 'ipv4' && b.type === 'ipv4' && a.ipv4 && b.ipv4) {
         rel = compareIPv4Pair(a, b, coLines);
       } else if (a.type === 'ipv6' && b.type === 'ipv6' && a.ipv6 && b.ipv6) {
         rel = compareIPv6Pair(a, b, coLines);
@@ -960,11 +1443,47 @@ function computeRelationships(
       } else if ((a.type === 'ipv4' || a.type === 'ipv6') && b.type === 'cidr' && b.cidr) {
         rel = compareIpAndCidr(a, b, coLines);
       } else if (coLines.length > 0) {
-        // Cross-artifact co-occurrence in same log entries
+        // Avoid noisy misleading edges between spoofable inbound User-Agent headers and
+        // decoded payload artifacts (or between unrelated pairs already connected via a Payload node).
+        const involvesUA = a.type === 'user_agent' || b.type === 'user_agent';
+        const other = a.type === 'user_agent' ? b : a;
+        if (involvesUA && (other.origin === 'decoded_payload' || other.type === 'payload' || other.type === 'url' || other.type === 'file_path')) {
+          continue;
+        }
+        // Skip redundant indirect co-occurrence between raw visitor IP and decoded payload IOCs
+        // when the causal chain IP → Payload → IOC already represents the real relationship.
+        const hasDecodedSide = a.origin === 'decoded_payload' || b.origin === 'decoded_payload';
+        const hasRawIpSide =
+          ((a.type === 'ipv4' || a.type === 'ipv6') && a.origin === 'raw_log') ||
+          ((b.type === 'ipv4' || b.type === 'ipv6') && b.origin === 'raw_log');
+        const hasPayloadNode = a.type === 'payload' || b.type === 'payload';
+        if (hasDecodedSide && hasRawIpSide && !hasPayloadNode && payloadCausalGroups.length > 0) {
+          continue;
+        }
+        // Skip indirect endpoint ↔ payload IOC pairs (shown via Endpoint → Payload → IOC)
+        const hasEndpoint = a.type === 'file_path' && a.filePath?.role === 'Requested Endpoint';
+        const hasEndpointB = b.type === 'file_path' && b.filePath?.role === 'Requested Endpoint';
+        if ((hasEndpoint && b.origin === 'decoded_payload' && b.type !== 'payload') || (hasEndpointB && a.origin === 'decoded_payload' && a.type !== 'payload')) {
+          continue;
+        }
+        // Skip direct raw IP → Requested Endpoint duplicate if already captured
+        if ((a.type === 'file_path' && b.type === 'file_path') && (a.origin !== b.origin)) {
+          continue;
+        }
+        // Skip URL/domain/dropped-file sibling co-occurrences when already anchored to the same payload
+        if (
+          a.origin === 'decoded_payload' &&
+          b.origin === 'decoded_payload' &&
+          a.type !== 'payload' &&
+          b.type !== 'payload'
+        ) {
+          continue;
+        }
+
         rel = compareCoOccurrence(a, b, coLines);
       }
 
-      if (rel) results.push(rel);
+      addRel(rel);
     }
   }
 
@@ -978,6 +1497,7 @@ function computeRelationships(
   results.sort(
     (x, y) =>
       strengthWeight[y.strength] - strengthWeight[x.strength] ||
+      (y.pairKind.includes('Payload') ? 1 : 0) - (x.pairKind.includes('Payload') ? 1 : 0) ||
       (y.sharedPrefixBits ?? 0) - (x.sharedPrefixBits ?? 0) ||
       y.coOccurrenceLines.length - x.coOccurrenceLines.length
   );
@@ -1590,11 +2110,73 @@ function compareIpAndCidr(
   };
 }
 
+function compareUrlAndHostname(
+  urlArt: ForensicArtifact,
+  hostArt: ForensicArtifact,
+  coLines: number[]
+): ArtifactRelationship {
+  return {
+    id: `rel::${urlArt.id}::${hostArt.id}`,
+    sourceId: urlArt.id,
+    targetId: hostArt.id,
+    sourceValue: urlArt.url?.defanged ?? urlArt.displayLabel,
+    targetValue: hostArt.displayLabel,
+    sourceType: 'url',
+    targetType: 'hostname',
+    pairKind: 'URL → Hostname',
+    strength: 'exact',
+    verdictTitle: `URL targets host ${hostArt.value}`,
+    sameSubnetOrNetwork: true,
+    sharedAttributes: [`Host: ${hostArt.value}`, urlArt.url?.scheme?.toUpperCase() ?? 'URL'],
+    supportingEvidence: [
+      `Parsed URL host component resolves syntactically to ${hostArt.value}.`,
+    ],
+    caveatsAgainstRelation: [
+      'Run live DNS/RDAP lookup on the hostname to check current IP address, registrar, and hosting ASN.',
+    ],
+    coOccurrenceLines: coLines,
+    recommendedChecks: [
+      `whois ${hostArt.hostname?.registrableDomain ?? hostArt.value}`,
+      `dig +short A ${hostArt.value} AAAA ${hostArt.value}`,
+    ],
+    metricBadge: 'Host match',
+  };
+}
+
 function compareCoOccurrence(
   a: ForensicArtifact,
   b: ForensicArtifact,
   coLines: number[]
 ): ArtifactRelationship {
+  const involvesUA = a.type === 'user_agent' || b.type === 'user_agent';
+  if (involvesUA) {
+    return {
+      id: `rel::${a.id}::${b.id}`,
+      sourceId: a.id,
+      targetId: b.id,
+      sourceValue: a.displayLabel,
+      targetValue: b.displayLabel,
+      sourceType: a.type,
+      targetType: b.type,
+      pairKind: 'HTTP Client Header',
+      strength: 'weak',
+      verdictTitle: 'Reported User-Agent header (client-supplied, spoofable)',
+      sameSubnetOrNetwork: false,
+      sharedAttributes: [`Line(s): ${coLines.slice(0, 5).join(', ')}`, 'Client header metadata'],
+      supportingEvidence: [
+        `The HTTP request on line(s) ${coLines.slice(0, 8).join(', ')} declared this User-Agent string. It is recorded as request metadata only.`,
+      ],
+      caveatsAgainstRelation: [
+        'User-Agent strings (e.g., Chrome, Firefox, curl) are entirely client-controlled and routinely spoofed by automated scanners, bots, and webshell droppers. Never treat a User-Agent header as proof of the visitor’s actual browser, device, or identity.',
+      ],
+      coOccurrenceLines: coLines,
+      recommendedChecks: [
+        'Prioritize network IPs, requested endpoints, decoded payloads, and extracted outbound domains/files over the User-Agent string.',
+      ],
+      metricBadge: 'Spoofable header',
+    };
+  }
+
   return {
     id: `rel::${a.id}::${b.id}`,
     sourceId: a.id,

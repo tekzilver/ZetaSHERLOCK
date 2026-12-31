@@ -3,6 +3,7 @@ import {
   formatRdapDate,
   type LiveLookupResult,
 } from '../engine/liveLookup';
+import { useI18n } from '../i18n/I18nContext';
 
 interface LiveLookupPanelProps {
   result: LiveLookupResult | undefined;
@@ -17,8 +18,10 @@ export function LiveLookupPanel({
   loading,
   onRun,
   onAddResolvedIps,
-  label = 'Live WHOIS / DNS / ASN',
+  label,
 }: LiveLookupPanelProps) {
+  const { t } = useI18n();
+  const buttonLabel = label ?? t.investigate.analyzeLive;
   if (!result && !loading) {
     return (
       <button
@@ -27,7 +30,7 @@ export function LiveLookupPanel({
         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-sky-700 text-white hover:bg-sky-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
       >
         <Globe className="w-3.5 h-3.5" />
-        {label}
+        {buttonLabel}
       </button>
     );
   }
@@ -36,7 +39,7 @@ export function LiveLookupPanel({
     return (
       <div className="flex items-center gap-2 text-xs text-sky-700 dark:text-sky-400 py-2">
         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-        <span>Querying free open-source DNS, RDAP/WHOIS, and RIPEstat BGP records…</span>
+        <span>{t.live.querying}</span>
       </div>
     );
   }
@@ -49,7 +52,7 @@ export function LiveLookupPanel({
         <div className="flex items-center gap-2 min-w-0">
           <Globe className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400 shrink-0" />
           <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-            Live Open-Source Intelligence
+            {t.live.title}
           </span>
           {result.sources.length > 0 && (
             <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -65,24 +68,24 @@ export function LiveLookupPanel({
               className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
             >
               <Plus className="w-3 h-3" />
-              Correlate resolved IP{result.resolvedIps.length > 1 ? 's' : ''}
+              {t.live.correlateIp}
             </button>
           )}
           <button
             type="button"
             onClick={() => onRun(true)}
-            title="Refresh live lookup"
+            title={t.common.refresh}
             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-900 transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
-            Refresh
+            {t.common.refresh}
           </button>
         </div>
       </div>
 
       {result.error && (
         <p className="text-xs text-red-700 dark:text-red-400 font-medium">
-          Lookup error: {result.error}
+          {t.live.errorPrefix}: {result.error}
         </p>
       )}
 
@@ -90,7 +93,7 @@ export function LiveLookupPanel({
       {result.routing && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Live BGP Routing &amp; Origin ASN
+            {t.live.bgpTitle}
           </p>
           <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2 text-xs">
             {result.routing.prefix && (
@@ -136,7 +139,7 @@ export function LiveLookupPanel({
       {result.rdap && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Live WHOIS / RDAP Registration
+            {t.live.rdapTitle}
           </p>
           <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2 text-xs">
             {result.rdap.registrar && (
@@ -241,7 +244,7 @@ export function LiveLookupPanel({
       {result.ptrRecords.length > 0 && (
         <div className="space-y-1">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Live Reverse DNS (PTR)
+            {t.live.ptrTitle}
           </p>
           <p className="font-mono text-xs text-slate-900 dark:text-slate-100 break-all">
             {result.ptrRecords.join(' · ')}
@@ -253,7 +256,7 @@ export function LiveLookupPanel({
       {result.dnsRecords.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Live DNS Records ({result.dnsRecords.length})
+            {t.live.dnsTitle} ({result.dnsRecords.length})
           </p>
           <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-md bg-white dark:bg-slate-900">
             <table className="w-full text-left text-[11px]">

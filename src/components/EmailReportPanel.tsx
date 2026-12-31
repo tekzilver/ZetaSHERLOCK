@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Mail, ShieldCheck, X } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import {
   buildGmailComposeHref,
   buildMailtoHref,
@@ -14,6 +15,7 @@ interface EmailReportPanelProps {
 }
 
 export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
+  const { t } = useI18n();
   const [recipient, setRecipient] = useState('');
   const [copiedRich, setCopiedRich] = useState(false);
 
@@ -32,12 +34,10 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           <Mail className="w-4 h-4 text-sky-700 dark:text-sky-400 mt-1 shrink-0" />
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Email Z-Branded Report to Yourself (No Third-Party Servers)
+              {t.email.title}
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-              ZetaSHERLOCK intentionally avoids third-party relays like FormSubmit to protect
-              sensitive logs, evidence integrity, and law-enforcement confidentiality. Send cleanly
-              from your own Gmail or mail app with zero data touching an intermediary server.
+              {t.email.subtitle}
             </p>
           </div>
         </div>
@@ -56,7 +56,7 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           htmlFor="email-recipient"
           className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
         >
-          Your Email Address (Gmail, Outlook, or Work ID — cleared on close)
+          {t.email.recipientLabel}
         </label>
         <input
           id="email-recipient"
@@ -75,7 +75,7 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
         >
           {copiedRich ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-          {copiedRich ? 'Copied Z-Branded Email' : 'Copy Z-Branded Email (Paste in Gmail)'}
+          {copiedRich ? t.email.copiedBranded : t.email.copyBranded}
         </button>
 
         <button
@@ -84,7 +84,7 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
-          Download .eml Draft (Full HTML + Z Logo)
+          {t.email.downloadEml}
         </button>
 
         <a
@@ -93,7 +93,7 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
         >
-          Open in Gmail
+          {t.email.openGmail}
           <ExternalLink className="w-3 h-3" />
         </a>
 
@@ -101,7 +101,7 @@ export function EmailReportPanel({ content, onClose }: EmailReportPanelProps) {
           href={buildMailtoHref(content, recipient)}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
         >
-          Default Mail App
+          {t.email.defaultMailApp}
         </a>
       </div>
 

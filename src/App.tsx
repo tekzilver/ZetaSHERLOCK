@@ -17,10 +17,12 @@ import { ArtifactsView } from './components/ArtifactsView';
 import { CorrelationsView } from './components/CorrelationsView';
 import { GuideView } from './components/GuideView';
 import { InvestigateView } from './components/InvestigateView';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { PayloadDecoderView } from './components/PayloadDecoderView';
 import { ReportView } from './components/ReportView';
 import { SubnetLabView } from './components/SubnetLabView';
 import { ZetaLogo } from './components/ZetaLogo';
+import { useI18n } from './i18n/I18nContext';
 import { runForensicAnalysis } from './engine/analyzer';
 import {
   clearLiveLookupCache,
@@ -46,6 +48,7 @@ function generateCaseRef(): string {
  * and are completely wiped when the browser tab/window is closed or reset.
  */
 export default function App() {
+  const { t } = useI18n();
   const [view, setView] = useState<ActiveView>('investigate');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -152,39 +155,39 @@ export default function App() {
     icon: React.ComponentType<{ className?: string }>;
     count?: number;
   }> = [
-    { id: 'investigate', label: 'Investigate', icon: FileSearch },
+    { id: 'investigate', label: t.nav.investigate, icon: FileSearch },
     {
       id: 'artifacts',
-      label: 'Artifacts',
+      label: t.nav.artifacts,
       icon: Layers,
       count: analysis ? analysis.artifacts.length : undefined,
     },
     {
       id: 'correlations',
-      label: 'Relationships',
+      label: t.nav.correlations,
       icon: Network,
       count: analysis ? analysis.relationships.length : undefined,
     },
     {
       id: 'payloads',
-      label: 'Payload Decoder',
+      label: t.nav.payloads,
       icon: Binary,
       count:
         analysis && analysis.decodedPayloads.length > 0
           ? analysis.decodedPayloads.length
           : undefined,
     },
-    { id: 'subnet-lab', label: 'Subnet Lab', icon: Radar },
-    { id: 'report', label: 'Print Report', icon: Printer },
-    { id: 'guide', label: 'User Guide', icon: BookOpen },
+    { id: 'subnet-lab', label: t.nav.subnetLab, icon: Radar },
+    { id: 'report', label: t.nav.report, icon: Printer },
+    { id: 'guide', label: t.nav.guide, icon: BookOpen },
   ];
 
-  const activeLabel = navItems.find((n) => n.id === view)?.label ?? 'Investigate';
+  const activeLabel = navItems.find((n) => n.id === view)?.label ?? t.nav.investigate;
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:fixed lg:inset-y-0 lg:start-0 bg-white dark:bg-slate-900 border-e border-slate-200 dark:border-slate-800">
         <div className="px-5 py-5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-3">
           <ZetaLogo size={34} className="shrink-0" />
           <span className="font-display text-lg font-extrabold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
@@ -228,12 +231,13 @@ export default function App() {
         </nav>
 
         <div className="px-5 py-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+          <LanguageSwitcher className="w-full" />
           <button
             type="button"
             onClick={handleWipeSession}
             className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-red-700 dark:text-red-400 border border-slate-200 dark:border-slate-700 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
           >
-            <span>Wipe Session</span>
+            <span>{t.chrome.wipeSession}</span>
             <Trash2 className="w-3.5 h-3.5" />
           </button>
           <button
@@ -241,14 +245,14 @@ export default function App() {
             onClick={() => setDarkMode((v) => !v)}
             className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            <span>{darkMode ? 'Light Appearance' : 'Dark Appearance'}</span>
+            <span>{darkMode ? t.chrome.lightMode : t.chrome.darkMode}</span>
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
           <div className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 pt-0.5">
             <p className="font-semibold text-slate-700 dark:text-slate-300">
               Powered by Tekzilver
             </p>
-            <p className="mt-0.5">Zero persistence · Cleared on close</p>
+            <p className="mt-0.5">{t.chrome.zeroPersistence}</p>
           </div>
         </div>
       </aside>
@@ -260,7 +264,7 @@ export default function App() {
             className="fixed inset-0 bg-slate-900/50"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 shadow-xl">
+          <div className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 h-full flex flex-col border-e border-slate-200 dark:border-slate-800 shadow-xl">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <ZetaLogo size={30} />
@@ -304,12 +308,13 @@ export default function App() {
               })}
             </nav>
             <div className="px-5 py-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <LanguageSwitcher className="w-full" />
               <button
                 type="button"
                 onClick={handleWipeSession}
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-red-700 dark:text-red-400 border border-slate-200 dark:border-slate-700 cursor-pointer"
               >
-                <span>Wipe Session</span>
+                <span>{t.chrome.wipeSession}</span>
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
               <button
@@ -317,7 +322,7 @@ export default function App() {
                 onClick={() => setDarkMode((v) => !v)}
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
               >
-                <span>{darkMode ? 'Light Appearance' : 'Dark Appearance'}</span>
+                <span>{darkMode ? t.chrome.lightMode : t.chrome.darkMode}</span>
                 {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
               <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
@@ -329,7 +334,7 @@ export default function App() {
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
+      <div className="flex-1 flex flex-col min-w-0 lg:ps-64">
         {/* Top Header */}
         <header className="no-print sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -337,7 +342,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-1.5 -ml-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer"
+              className="lg:hidden p-1.5 -ms-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -352,7 +357,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <LanguageSwitcher compact />
             {view === 'report' && analysis ? (
               <button
                 type="button"
@@ -360,7 +366,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Print PDF
+                {t.chrome.printPdf}
               </button>
             ) : analysis ? (
               <button
@@ -369,7 +375,7 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
-                Print Report
+                {t.chrome.printReport}
               </button>
             ) : (
               <button
@@ -377,7 +383,7 @@ export default function App() {
                 onClick={() => navigate('guide')}
                 className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                User Guide
+                {t.chrome.userGuide}
               </button>
             )}
           </div>
@@ -457,9 +463,7 @@ export default function App() {
         {/* Quiet Footer */}
         <footer className="no-print border-t border-slate-200 dark:border-slate-800 px-4 sm:px-8 py-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="max-w-[1220px] mx-auto flex flex-wrap items-center justify-between gap-2">
-            <span>
-              ZetaSHERLOCK · No API keys · Opt-in live RDAP/DoH/RIPEstat · Nothing saved (cleared when browser closes) · MIT License · Link &amp; attribute when used
-            </span>
+            <span>{t.chrome.footerNote}</span>
             <span className="font-semibold text-slate-700 dark:text-slate-300">
               Powered by Tekzilver
             </span>

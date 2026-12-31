@@ -14,8 +14,8 @@ import {
   supportsLiveLookup,
   type LiveLookupResult,
 } from '../engine/liveLookup';
+import { useI18n } from '../i18n/I18nContext';
 import type { ActiveView, AnalysisResult, ForensicArtifact } from '../types/forensics';
-import { formatArtifactType, formatLogFormat } from '../utils/formatters';
 import { LiveLookupPanel } from './LiveLookupPanel';
 
 interface InvestigateViewProps {
@@ -47,6 +47,7 @@ export function InvestigateView({
   onRunLiveLookup,
   onAddResolvedIps,
 }: InvestigateViewProps) {
+  const { t } = useI18n();
   const [dragging, setDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
@@ -68,7 +69,7 @@ export function InvestigateView({
   const handleFile = (file: File) => {
     setErrorMsg(null);
     if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('File exceeds 5 MB browser limit. Split large logs before dropping.');
+      setErrorMsg(t.investigate.errorSize);
       return;
     }
     const reader = new FileReader();
@@ -79,7 +80,7 @@ export function InvestigateView({
       onAnalyze(text, file.name);
       scrollToSummary();
     };
-    reader.onerror = () => setErrorMsg('Could not read the selected file.');
+    reader.onerror = () => setErrorMsg(t.investigate.errorRead);
     reader.readAsText(file);
   };
 
@@ -103,7 +104,7 @@ export function InvestigateView({
   const handleRun = (autoLive = false) => {
     setErrorMsg(null);
     if (!rawInput.trim()) {
-      setErrorMsg('Paste indicators or drop a log file before running analysis.');
+      setErrorMsg(t.investigate.errorEmpty);
       return;
     }
     onAnalyze(rawInput, fileName || undefined, autoLive);
@@ -124,12 +125,10 @@ export function InvestigateView({
           className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
           style={{ textWrap: 'balance' }}
         >
-          Inspect and correlate any network or log artifact offline
+          {t.investigate.heroTitle}
         </h2>
         <p className="mt-2.5 text-sm sm:text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
-          Drop a log file or paste domains, IP addresses, CIDR ranges, ASNs, or User-Agent strings.
-          Run instant offline math &amp; correlation, or opt in to live open-source WHOIS (RDAP),
-          DNS-over-HTTPS, and BGP/ASN lookups directly in your browser — no API keys, nothing saved.
+          {t.investigate.heroSubtitle}
         </p>
       </div>
 
@@ -150,10 +149,10 @@ export function InvestigateView({
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
             <span className="font-semibold text-slate-900 dark:text-slate-100">
-              Evidence Input
+              {t.investigate.evidenceInput}
             </span>
             <span aria-hidden="true">·</span>
-            <span>Logs, IPs (v4/v6), CIDRs, ASNs, Hostnames, User-Agents</span>
+            <span>{t.investigate.inputHint}</span>
             {fileName && (
               <>
                 <span aria-hidden="true">·</span>
@@ -182,7 +181,7 @@ export function InvestigateView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              Upload File
+              {t.investigate.uploadFile}
             </button>
             {rawInput && (
               <button
@@ -191,7 +190,7 @@ export function InvestigateView({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Clear
+                {t.common.clear}
               </button>
             )}
           </div>
@@ -228,9 +227,7 @@ export function InvestigateView({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-            <span>
-              Live lookups are opt-in (free DoH, IANA/ARIN RDAP, RIPEstat) · Zero API keys · Volatile RAM only
-            </span>
+            <span>{t.investigate.privacyBar}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -239,7 +236,7 @@ export function InvestigateView({
               onClick={() => handleRun(false)}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Analyze Offline
+              {t.investigate.analyzeOffline}
             </button>
             <button
               type="button"
@@ -247,7 +244,7 @@ export function InvestigateView({
               className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Globe className="w-3.5 h-3.5" />
-              Analyze + Live WHOIS / DNS
+              {t.investigate.analyzeLive}
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -260,12 +257,12 @@ export function InvestigateView({
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Investigation Summary
+                {t.investigate.summaryTitle}
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {analysis.totalLines} non-empty line{analysis.totalLines !== 1 ? 's' : ''}
+                {analysis.totalLines}
                 <span className="mx-1.5" aria-hidden="true">·</span>
-                Formats: {analysis.detectedFormats.map(formatLogFormat).join(', ')}
+                {analysis.detectedFormats.map((f) => t.logFormats[f]).join(', ')}
               </p>
             </div>
             <div className="flex items-center gap-4 text-xs font-medium">
@@ -274,21 +271,21 @@ export function InvestigateView({
                 onClick={() => onNavigate('artifacts')}
                 className="text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Inspect Artifacts
+                {t.investigate.inspectArtifacts}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('correlations')}
                 className="text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Open Relationship Lab
+                {t.investigate.openRelationshipLab}
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('report')}
                 className="text-slate-700 dark:text-slate-300 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Print Report
+                {t.chrome.printReport}
               </button>
             </div>
           </div>
@@ -296,24 +293,27 @@ export function InvestigateView({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-slate-200 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             {[
               {
-                label: 'Unique Artifacts',
+                label: t.investigate.statUniqueArtifacts,
                 value: analysis.artifacts.length,
-                detail: `${analysis.summaryCounts.ipv4 + analysis.summaryCounts.ipv6} IPs · ${analysis.summaryCounts.asn} ASNs`,
+                detail: `${analysis.summaryCounts.ipv4 + analysis.summaryCounts.ipv6} IP · ${analysis.summaryCounts.hostname} DNS · ${analysis.summaryCounts.url} URL`,
               },
               {
-                label: 'Relationships Evaluated',
+                label: t.investigate.statDecodedPayloads,
+                value: analysis.decodedPayloads.length,
+                detail:
+                  analysis.decodedPayloads.length > 0
+                    ? `${analysis.decodedPayloads.filter((p) => p.riskLevel === 'High').length} High · ${analysis.summaryCounts.file_path} ${t.artifactTypes.file_path}`
+                    : '—',
+              },
+              {
+                label: t.investigate.statRelationships,
                 value: analysis.relationships.length,
-                detail: `${analysis.relationships.filter((r) => r.strength === 'strong' || r.strength === 'exact').length} strong or exact links`,
+                detail: `${analysis.relationships.filter((r) => r.strength === 'strong' || r.strength === 'exact').length} ${t.correlations.strengthStrong}`,
               },
               {
-                label: 'Subnet Clusters',
+                label: t.investigate.statSubnetClusters,
                 value: analysis.subnetClusters.length,
-                detail: `${analysis.subnetClusters.filter((c) => c.members.length > 1).length} shared /24 or /48 blocks`,
-              },
-              {
-                label: 'Hosts & User-Agents',
-                value: analysis.summaryCounts.hostname + analysis.summaryCounts.user_agent,
-                detail: `${analysis.summaryCounts.hostname} hosts · ${analysis.summaryCounts.user_agent} UAs`,
+                detail: `${analysis.subnetClusters.filter((c) => c.members.length > 1).length} /24 · /48`,
               },
             ].map((stat) => (
               <div
@@ -336,14 +336,14 @@ export function InvestigateView({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Notable Correlations Found
+                  {t.investigate.notableCorrelations}
                 </h4>
                 <button
                   type="button"
                   onClick={() => onNavigate('correlations')}
                   className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  View all {analysis.relationships.length}
+                  {t.investigate.viewAll} ({analysis.relationships.length})
                 </button>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -388,16 +388,16 @@ export function InvestigateView({
             </div>
           )}
 
-          {/* Full inline detail cards directly on Investigate for small/single lookups (no extra tab click needed) */}
-          {analysis.artifacts.length > 0 && analysis.artifacts.length <= 6 && (
+          {/* Full inline detail cards directly on Investigate for single-line / compact lookups (no extra tab click needed) */}
+          {analysis.artifacts.length > 0 && analysis.artifacts.length <= 10 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Offline Artifact Details ({analysis.artifacts.length})
+                    {t.investigate.inlineDetailsTitle} ({analysis.artifacts.length})
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Extracted immediately using embedded open-source RFC, IANA, RIR, and static rules.
+                    {t.investigate.inlineDetailsSub}
                   </p>
                 </div>
                 <button
@@ -405,7 +405,7 @@ export function InvestigateView({
                   onClick={() => onNavigate('artifacts')}
                   className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Open full Artifacts tab
+                  {t.investigate.openFullArtifacts}
                 </button>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -427,8 +427,7 @@ export function InvestigateView({
 
           {analysis.artifacts.length === 0 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-sm text-slate-600 dark:text-slate-400">
-              No recognizable IPv4, IPv6, CIDR, ASN, hostname, hash, or User-Agent patterns were
-              detected in the input. Try loading one of the sample investigations below.
+              {t.investigate.emptyArtifacts}
             </div>
           )}
 
@@ -437,10 +436,10 @@ export function InvestigateView({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-5 py-4 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs leading-relaxed">
                 <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {analysis.decodedPayloads.length} encoded payload{analysis.decodedPayloads.length > 1 ? 's' : ''} safely decoded statically
+                  {analysis.decodedPayloads.length} · {t.investigate.decodedCalloutTitle}
                 </p>
                 <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                  Extracted from log entries without executing code. Review decoding chains, SHA-256 hashes, and defanged IOCs.
+                  {t.investigate.decodedCalloutSub}
                 </p>
               </div>
               <button
@@ -448,7 +447,7 @@ export function InvestigateView({
                 onClick={() => onNavigate('payloads')}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Open Payload Decoder
+                {t.investigate.openPayloadDecoder}
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -461,7 +460,7 @@ export function InvestigateView({
                 .filter((k) => analysis.summaryCounts[k] > 0)
                 .map((k) => (
                   <span key={k} className="tabular-nums">
-                    {formatArtifactType(k)}: <strong className="text-slate-800 dark:text-slate-200 font-mono">{analysis.summaryCounts[k]}</strong>
+                    {t.artifactTypes[k]}: <strong className="text-slate-800 dark:text-slate-200 font-mono">{analysis.summaryCounts[k]}</strong>
                   </span>
                 ))}
             </div>
@@ -473,10 +472,10 @@ export function InvestigateView({
       <section className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Load a Sample Investigation
+            {t.investigate.samplesTitle}
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Explore real parsing, subnet math, ASN correlation, and lookalike hostname detection instantly.
+            {t.investigate.samplesSubtitle}
           </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -503,7 +502,7 @@ export function InvestigateView({
                 </p>
               </div>
               <span className="text-xs font-medium text-sky-700 dark:text-sky-400 inline-flex items-center gap-1">
-                Run sample <ArrowRight className="w-3 h-3" />
+                {t.investigate.runSample} <ArrowRight className="w-3 h-3" />
               </span>
             </button>
           ))}
@@ -545,6 +544,7 @@ function InlineArtifactDetail({
   onRunLive: (force?: boolean) => void;
   onAddResolvedIps: (ips: string[]) => void;
 }) {
+  const { t } = useI18n();
   const cliCommands: string[] = [];
   if (art.type === 'hostname') {
     cliCommands.push(`whois ${art.hostname?.registrableDomain ?? art.value}`);
@@ -562,10 +562,16 @@ function InlineArtifactDetail({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
           <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
-            {formatArtifactType(art.type)}
+            {t.artifactTypes[art.type]}
+            {art.origin === 'decoded_payload' && (
+              <span className="ms-2 text-red-700 dark:text-red-400">· {t.origin.decoded_payload}</span>
+            )}
+            {art.origin === 'http_request' && (
+              <span className="ms-2 text-indigo-700 dark:text-indigo-400">· {t.origin.http_request}</span>
+            )}
           </p>
           <p className="text-base font-mono font-semibold text-slate-900 dark:text-slate-100 break-all mt-0.5">
-            {art.value}
+            {art.url?.defanged ?? art.value}
           </p>
         </div>
         <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
@@ -689,6 +695,35 @@ function InlineArtifactDetail({
         </dl>
       )}
 
+      {art.payload && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Risk Level" value={art.payload.riskLevel} />
+          <DetailRow label="Language / Format" value={art.payload.detectedLanguage} />
+          <DetailRow label="Encoding Chain" value={art.payload.encodingChain.join(' → ') || 'Static'} mono />
+          <div className="sm:col-span-2 lg:col-span-3">
+            <DetailRow label="Static Intent Assessment" value={art.payload.intentNarrative} />
+          </div>
+        </dl>
+      )}
+
+      {art.url && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Scheme" value={art.url.scheme.toUpperCase()} mono />
+          <DetailRow label="Host" value={art.url.host || '—'} mono />
+          <DetailRow label="Path & Query" value={art.url.path} mono />
+        </dl>
+      )}
+
+      {art.filePath && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5">
+          <DetailRow label="Observed Role" value={art.filePath.role} />
+          <DetailRow
+            label="Executable Script Extension"
+            value={art.filePath.isExecutableWebExt ? 'Yes — inspect file on server' : 'No'}
+          />
+        </dl>
+      )}
+
       {supportsLiveLookup(art) && (
         <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800">
           <LiveLookupPanel
@@ -696,7 +731,7 @@ function InlineArtifactDetail({
             loading={liveLoading}
             onRun={onRunLive}
             onAddResolvedIps={onAddResolvedIps}
-            label="Pull Live WHOIS / DNS / ASN"
+            label={t.artifacts.pullLive}
           />
         </div>
       )}
@@ -704,7 +739,7 @@ function InlineArtifactDetail({
       {cliCommands.length > 0 && (
         <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Prefer terminal lookups? Copy one of these local CLI commands:
+            {t.investigate.cliHint}
           </p>
           <div className="flex flex-wrap gap-2">
             {cliCommands.map((cmd) => (

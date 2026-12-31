@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Network } from 'lucide-react';
+import { useI18n } from '../i18n/I18nContext';
 import type {
   AnalysisResult,
   ArtifactRelationship,
@@ -11,38 +12,47 @@ interface CorrelationsViewProps {
   onGoInvestigate: () => void;
 }
 
-type RelFilter = 'all' | 'strong' | 'ip' | 'asn' | 'hostname' | 'user_agent' | 'unrelated';
-
-const TABS: Array<{ id: RelFilter; label: string }> = [
-  { id: 'all', label: 'All Pairs' },
-  { id: 'strong', label: 'Exact & Strong' },
-  { id: 'ip', label: 'IP / Subnet' },
-  { id: 'asn', label: 'ASN' },
-  { id: 'hostname', label: 'Hostnames' },
-  { id: 'user_agent', label: 'User-Agents' },
-  { id: 'unrelated', label: 'Unrelated' },
-];
+type RelFilter = 'all' | 'strong' | 'payload' | 'url_file' | 'ip' | 'asn' | 'hostname' | 'user_agent' | 'unrelated';
 
 export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsViewProps) {
+  const { t } = useI18n();
   const [filter, setFilter] = useState<RelFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showGraph, setShowGraph] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const TABS: Array<{ id: RelFilter; label: string }> = [
+    { id: 'all', label: t.correlations.tabAll },
+    { id: 'strong', label: t.correlations.tabStrong },
+    { id: 'payload', label: t.correlations.tabPayloads },
+    { id: 'url_file', label: t.correlations.tabUrlsFiles },
+    { id: 'ip', label: t.correlations.tabIp },
+    { id: 'asn', label: t.correlations.tabAsn },
+    { id: 'hostname', label: t.correlations.tabHostnames },
+    { id: 'user_agent', label: t.correlations.tabUa },
+    { id: 'unrelated', label: t.correlations.tabUnrelated },
+  ];
 
   const filtered = useMemo(() => {
     if (!analysis) return [];
     return analysis.relationships.filter((r) => {
       if (filter === 'all') return true;
       if (filter === 'strong') return r.strength === 'exact' || r.strength === 'strong';
-      if (filter === 'ip') {
+      if (filter === 'payload') return r.pairKind.includes('Payload') || r.sourceType === 'payload' || r.targetType === 'payload';
+      if (filter === 'url_file') {
         return (
-          r.pairKind.startsWith('IP') ||
-          r.pairKind.includes('CIDR')
+          r.sourceType === 'url' ||
+          r.targetType === 'url' ||
+          r.sourceType === 'file_path' ||
+          r.targetType === 'file_path'
         );
       }
+      if (filter === 'ip') {
+        return r.pairKind.startsWith('IP') || r.pairKind.includes('CIDR');
+      }
       if (filter === 'asn') return r.pairKind.includes('ASN');
-      if (filter === 'hostname') return r.pairKind.includes('Hostname');
-      if (filter === 'user_agent') return r.pairKind.includes('User-Agent');
+      if (filter === 'hostname') return r.pairKind.includes('Hostname') || r.pairKind.includes('Domain');
+      if (filter === 'user_agent') return r.pairKind.includes('User-Agent') || r.pairKind.includes('Client Header');
       if (filter === 'unrelated') return r.strength === 'unrelated';
       return true;
     });
@@ -68,18 +78,17 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center max-w-xl mx-auto mt-8">
         <Network className="w-8 h-8 text-slate-400 mx-auto" />
         <h2 className="mt-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
-          Need at least two artifacts to compare
+          {t.correlations.emptyTitle}
         </h2>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Paste two or more IP addresses, ASNs, hostnames, User-Agents, or a multi-line log file
-          on the Investigate screen to compute subnet overlap, similarities, and caveats.
+          {t.correlations.emptyBody}
         </p>
         <button
           type="button"
           onClick={onGoInvestigate}
           className="mt-5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
         >
-          Go to Investigate
+          {t.common.goToInvestigate}
         </button>
       </div>
     );
@@ -90,10 +99,10 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Relationship & Similarity Lab
+            {t.correlations.title}
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Deterministic comparisons showing why indicators may—or may not—be related.
+            {t.correlations.subtitle}
           </p>
         </div>
 
@@ -102,7 +111,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
           onClick={() => setShowGraph((v) => !v)}
           className="px-3.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
-          {showGraph ? 'Hide Graph' : 'Show Graph'}
+          {showGraph ? t.correlations.hideGraph : t.correlations.showGraph}
         </button>
       </div>
 
@@ -122,7 +131,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
       {analysis.subnetClusters.some((c) => c.members.length > 1) && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-3">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Shared Subnet Clusters (/24 IPv4 · /48 IPv6)
+            {t.correlations.subnetClusters}
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {analysis.subnetClusters
@@ -202,7 +211,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
           })}
           {filtered.length === 0 && (
             <p className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-              No relationship pairs match this filter.
+              {t.correlations.noPairsMatch}
             </p>
           )}
         </div>
@@ -240,7 +249,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
-                    Evidence for potential relation
+                    {t.correlations.evidenceFor}
                   </h4>
                   <ul className="space-y-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                     {selected.supportingEvidence.map((item, idx) => (
@@ -253,7 +262,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
 
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold text-amber-800 dark:text-amber-400">
-                    Limitations / Why they may NOT be related
+                    {t.correlations.limitations}
                   </h4>
                   <ul className="space-y-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                     {selected.caveatsAgainstRelation.map((item, idx) => (
@@ -268,7 +277,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
               {/* Shared Attributes */}
               {selected.sharedAttributes.length > 0 && (
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
-                  <p className="text-slate-500 dark:text-slate-400 mb-1">Shared Characteristics</p>
+                  <p className="text-slate-500 dark:text-slate-400 mb-1">{t.correlations.sharedCharacteristics}</p>
                   <p className="text-slate-800 dark:text-slate-200 font-medium">
                     {selected.sharedAttributes.join(' · ')}
                   </p>
@@ -279,7 +288,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
               {selected.recommendedChecks.length > 0 && (
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Recommended Offline / CLI Verification
+                    {t.correlations.offlineChecks}
                   </p>
                   <div className="space-y-1.5">
                     {selected.recommendedChecks.map((cmd, idx) => {
@@ -323,6 +332,7 @@ export function CorrelationsView({ analysis, onGoInvestigate }: CorrelationsView
 }
 
 function StrengthLabel({ strength }: { strength: ArtifactRelationship['strength'] }) {
+  const { t } = useI18n();
   const cls =
     strength === 'exact' || strength === 'strong'
       ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
@@ -331,8 +341,14 @@ function StrengthLabel({ strength }: { strength: ArtifactRelationship['strength'
         : strength === 'weak'
           ? 'text-slate-600 dark:text-slate-400 font-medium'
           : 'text-slate-500 dark:text-slate-500';
-  const label = strength.charAt(0).toUpperCase() + strength.slice(1);
-  return <span className={cls}>{label}</span>;
+  const labelMap: Record<ArtifactRelationship['strength'], string> = {
+    exact: t.correlations.strengthExact,
+    strong: t.correlations.strengthStrong,
+    moderate: t.correlations.strengthModerate,
+    weak: t.correlations.strengthWeak,
+    unrelated: t.correlations.strengthUnrelated,
+  };
+  return <span className={cls}>{labelMap[strength]}</span>;
 }
 
 export function BinaryDiffView({ diff }: { diff: BinaryBitDiff }) {
@@ -410,48 +426,169 @@ function CorrelationGraph({
   selectedRelId: string | null;
   onSelectRel: (id: string) => void;
 }) {
-  const nodes = analysis.artifacts.slice(0, 14);
-  const nodeIds = new Set(nodes.map((n) => n.id));
-  const edges = analysis.relationships.filter(
-    (r) =>
-      nodeIds.has(r.sourceId) &&
-      nodeIds.has(r.targetId) &&
-      r.strength !== 'unrelated'
+  const { t } = useI18n();
+  // Prioritize high-signal forensic artifacts (IPs, decoded payloads, URLs, domains, files, ASNs, hashes)
+  // before spoofable User-Agent headers so Chrome/Safari never crowd out real IOCs.
+  const hasRichIndicators = analysis.artifacts.some(
+    (a) => a.type === 'payload' || a.type === 'url' || a.type === 'file_path' || a.type === 'hostname'
+  );
+  const nodes = useMemo(() => {
+    const nonUa = analysis.artifacts.filter((a) => a.type !== 'user_agent');
+    const ua = analysis.artifacts.filter((a) => a.type === 'user_agent');
+    return [...nonUa, ...ua].slice(0, 14);
+  }, [analysis.artifacts]);
+
+  const nodeIds = useMemo(() => new Set(nodes.map((n) => n.id)), [nodes]);
+  const edges = useMemo(
+    () =>
+      analysis.relationships.filter(
+        (r) =>
+          nodeIds.has(r.sourceId) &&
+          nodeIds.has(r.targetId) &&
+          r.strength !== 'unrelated'
+      ),
+    [analysis.relationships, nodeIds]
   );
 
-  const width = 820;
-  const height = 290;
+  const width = 860;
+  const height = 340;
   const cx = width / 2;
   const cy = height / 2;
-  const rx = 310;
-  const ry = 104;
+  const rx = 285;
+  const ry = 112;
 
+  // Put primary decoded payload node(s) in the center when present to highlight the causal hub
   const positions = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
-    nodes.forEach((n, idx) => {
-      const angle = (idx / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
-      map.set(n.id, {
-        x: cx + Math.cos(angle) * rx,
-        y: cy + Math.sin(angle) * ry,
+    const payloads = nodes.filter((n) => n.type === 'payload');
+    const others = nodes.filter((n) => n.type !== 'payload');
+
+    if (payloads.length > 0 && others.length > 0) {
+      payloads.forEach((p, idx) => {
+        const offset = payloads.length === 1 ? 0 : (idx - (payloads.length - 1) / 2) * 110;
+        map.set(p.id, { x: cx + offset, y: cy });
       });
-    });
+      others.forEach((n, idx) => {
+        const angle = (idx / Math.max(1, others.length)) * Math.PI * 2 - Math.PI / 2;
+        map.set(n.id, {
+          x: cx + Math.cos(angle) * rx,
+          y: cy + Math.sin(angle) * ry,
+        });
+      });
+    } else {
+      nodes.forEach((n, idx) => {
+        const angle = (idx / Math.max(1, nodes.length)) * Math.PI * 2 - Math.PI / 2;
+        map.set(n.id, {
+          x: cx + Math.cos(angle) * rx,
+          y: cy + Math.sin(angle) * ry,
+        });
+      });
+    }
     return map;
   }, [nodes]);
 
+  const nodeColorClass = (type: AnalysisResult['artifacts'][number]['type'], risk?: string) => {
+    if (type === 'payload') {
+      return risk === 'High'
+        ? 'fill-red-600 dark:fill-red-400'
+        : 'fill-amber-600 dark:fill-amber-400';
+    }
+    if (type === 'ipv4' || type === 'ipv6' || type === 'cidr') return 'fill-sky-600 dark:fill-sky-400';
+    if (type === 'url' || type === 'hostname') return 'fill-amber-600 dark:fill-amber-400';
+    if (type === 'file_path') return 'fill-indigo-600 dark:fill-indigo-400';
+    if (type === 'asn' || type === 'hash') return 'fill-slate-900 dark:fill-slate-100';
+    return 'fill-slate-400 dark:fill-slate-500';
+  };
+
+  const formatNodeLabel = (n: AnalysisResult['artifacts'][number]) => {
+    if (n.type === 'user_agent') {
+      return `${n.displayLabel.slice(0, 16)} (UA)`;
+    }
+    if (n.type === 'payload') {
+      const txt = n.displayLabel;
+      return txt.length > 26 ? `${txt.slice(0, 24)}…` : txt;
+    }
+    if (n.type === 'url') {
+      const txt = n.url?.defanged ?? n.value;
+      return txt.length > 24 ? `${txt.slice(0, 22)}…` : txt;
+    }
+    return n.value.length > 22 ? `${n.value.slice(0, 20)}…` : n.value;
+  };
+
+  const handleNodeClick = (nodeId: string) => {
+    const match = edges.find((e) => e.sourceId === nodeId || e.targetId === nodeId);
+    if (match) onSelectRel(match.id);
+  };
+
+  const showLegendTypes = {
+    ip: nodes.some((n) => n.type === 'ipv4' || n.type === 'ipv6' || n.type === 'cidr'),
+    payload: nodes.some((n) => n.type === 'payload'),
+    host: nodes.some((n) => n.type === 'url' || n.type === 'hostname'),
+    file: nodes.some((n) => n.type === 'file_path'),
+    asn: nodes.some((n) => n.type === 'asn' || n.type === 'hash'),
+    ua: nodes.some((n) => n.type === 'user_agent'),
+  };
+
   return (
-    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-slate-100 dark:border-slate-800 text-xs">
+    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 overflow-hidden space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800 text-xs">
         <span className="font-semibold text-slate-900 dark:text-slate-100">
-          Correlation Map (top {nodes.length} artifacts · click any link to inspect)
+          {t.correlations.graphTitle} ({nodes.length})
         </span>
         <span className="text-slate-500 dark:text-slate-400">
-          Solid dark/blue: exact or strong · Dashed: moderate or weak
+          {t.correlations.graphLegendLine}
         </span>
       </div>
+
+      {/* Subtle Color Legend */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-slate-400">
+        {showLegendTypes.ip && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-600 dark:bg-sky-400" />
+            IP / CIDR
+          </span>
+        )}
+        {showLegendTypes.payload && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-600 dark:bg-red-400" />
+            {t.artifactTypes.payload}
+          </span>
+        )}
+        {showLegendTypes.host && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-600 dark:bg-amber-400" />
+            URL / {t.artifactTypes.hostname}
+          </span>
+        )}
+        {showLegendTypes.file && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 dark:bg-indigo-400" />
+            {t.artifactTypes.file_path}
+          </span>
+        )}
+        {showLegendTypes.asn && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-900 dark:bg-slate-100" />
+            ASN / {t.artifactTypes.hash}
+          </span>
+        )}
+        {showLegendTypes.ua && (
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+            {t.artifactTypes.user_agent}
+          </span>
+        )}
+        {hasRichIndicators && showLegendTypes.ua && (
+          <span className="text-slate-400 dark:text-slate-500">
+            · {t.correlations.uaHeaderNote}
+          </span>
+        )}
+      </div>
+
       <div className="overflow-x-auto">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-auto max-h-[290px] min-w-[540px]"
+          className="w-full h-auto max-h-[340px] min-w-[580px]"
           role="img"
           aria-label="Artifact relationship graph"
         >
@@ -462,6 +599,7 @@ function CorrelationGraph({
             if (!p1 || !p2) return null;
             const isSelected = e.id === selectedRelId;
             const isStrong = e.strength === 'exact' || e.strength === 'strong';
+            const isUaEdge = e.sourceType === 'user_agent' || e.targetType === 'user_agent';
             return (
               <line
                 key={e.id}
@@ -473,11 +611,13 @@ function CorrelationGraph({
                 className={`cursor-pointer transition-opacity ${
                   isSelected
                     ? 'stroke-sky-600 dark:stroke-sky-400'
-                    : isStrong
-                      ? 'stroke-slate-700 dark:stroke-slate-300 opacity-70 hover:opacity-100'
-                      : 'stroke-slate-400 dark:stroke-slate-600 opacity-45 hover:opacity-90'
+                    : isUaEdge
+                      ? 'stroke-slate-300 dark:stroke-slate-700 opacity-70 hover:opacity-100'
+                      : isStrong
+                        ? 'stroke-slate-700 dark:stroke-slate-300 opacity-75 hover:opacity-100'
+                        : 'stroke-slate-400 dark:stroke-slate-600 opacity-50 hover:opacity-90'
                 }`}
-                strokeWidth={isSelected ? 2.8 : isStrong ? 1.8 : 1.1}
+                strokeWidth={isSelected ? 3 : isStrong ? 2 : 1.1}
                 strokeDasharray={isStrong ? undefined : '4 4'}
               />
             );
@@ -486,36 +626,51 @@ function CorrelationGraph({
           {nodes.map((n) => {
             const p = positions.get(n.id);
             if (!p) return null;
-            const short =
-              n.type === 'user_agent'
-                ? n.displayLabel.slice(0, 16)
-                : n.value.length > 20
-                  ? `${n.value.slice(0, 18)}…`
-                  : n.value;
-            const alignRight = p.x < cx - 30;
-            const alignLeft = p.x > cx + 30;
-            const dx = alignRight ? -10 : alignLeft ? 10 : 0;
-            const dy = Math.abs(p.x - cx) <= 30 ? (p.y < cy ? -12 : 18) : 4;
+            const isCenter = n.type === 'payload';
+            const short = formatNodeLabel(n);
+            const alignRight = !isCenter && p.x < cx - 35;
+            const alignLeft = !isCenter && p.x > cx + 35;
+            const dx = alignRight ? -11 : alignLeft ? 11 : 0;
+            const dy = isCenter
+              ? -16
+              : Math.abs(p.x - cx) <= 35
+                ? p.y < cy
+                  ? -13
+                  : 20
+                : 4;
             const anchor = alignRight ? 'end' : alignLeft ? 'start' : 'middle';
             return (
-              <g key={n.id}>
+              <g
+                key={n.id}
+                onClick={() => handleNodeClick(n.id)}
+                className="cursor-pointer"
+              >
                 <circle
                   cx={p.x}
                   cy={p.y}
-                  r={5.5}
-                  className={
-                    n.type === 'ipv4' || n.type === 'ipv6'
-                      ? 'fill-sky-600 dark:fill-sky-400'
-                      : n.type === 'asn'
-                        ? 'fill-slate-900 dark:fill-slate-100'
-                        : 'fill-emerald-600 dark:fill-emerald-400'
-                  }
+                  r={isCenter ? 8 : n.type === 'user_agent' ? 4.5 : 6}
+                  className={nodeColorClass(n.type, n.payload?.riskLevel)}
                 />
+                {isCenter && (
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r={12}
+                    className="fill-none stroke-red-500/30 dark:stroke-red-400/30"
+                    strokeWidth={2}
+                  />
+                )}
                 <text
                   x={p.x + dx}
                   y={p.y + dy}
                   textAnchor={anchor}
-                  className="fill-slate-700 dark:fill-slate-300 font-mono text-[10px]"
+                  className={
+                    isCenter
+                      ? 'fill-slate-900 dark:fill-slate-100 font-semibold text-[10.5px]'
+                      : n.type === 'user_agent'
+                        ? 'fill-slate-400 dark:fill-slate-500 font-mono text-[9.5px]'
+                        : 'fill-slate-700 dark:fill-slate-300 font-mono text-[10px]'
+                  }
                 >
                   {short}
                 </text>

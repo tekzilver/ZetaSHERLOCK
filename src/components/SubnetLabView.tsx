@@ -14,9 +14,11 @@ import {
   isValidIPv4,
   isValidIPv6,
 } from '../engine/ipMath';
+import { useI18n } from '../i18n/I18nContext';
 import { BinaryDiffView } from './CorrelationsView';
 
 export function SubnetLabView() {
+  const { t } = useI18n();
   // 1. Direct Pair Comparator (IPv4 / IPv6 / ASN / Hostname)
   const [valA, setValA] = useState('198.51.100.14');
   const [valB, setValB] = useState('198.51.100.19');
@@ -165,10 +167,10 @@ export function SubnetLabView() {
     <div className="space-y-8">
       <div>
         <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          Subnet & Pair Comparator
+          {t.subnetLab.title}
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Offline bitwise math for IPv4/IPv6 CIDR inspection, membership testing, and quick A-vs-B comparison.
+          {t.subnetLab.subtitle}
         </p>
       </div>
 
@@ -176,7 +178,7 @@ export function SubnetLabView() {
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Quick Pair Comparator (IPv4, IPv6, ASN, or Hostname)
+            {t.subnetLab.pairTitle}
           </h3>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {[
@@ -203,7 +205,7 @@ export function SubnetLabView() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label htmlFor="cmp-a" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Indicator A
+              {t.subnetLab.indicatorA}
             </label>
             <input
               id="cmp-a"
@@ -215,7 +217,7 @@ export function SubnetLabView() {
           </div>
           <div>
             <label htmlFor="cmp-b" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Indicator B
+              {t.subnetLab.indicatorB}
             </label>
             <input
               id="cmp-b"
@@ -249,13 +251,13 @@ export function SubnetLabView() {
       {/* Section 2: CIDR Calculator & Membership Tester */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-5">
         <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-          CIDR Block Calculator & Membership Check
+          {t.subnetLab.cidrTitle}
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label htmlFor="cidr-box" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              CIDR Network (IPv4 or IPv6)
+              {t.subnetLab.cidrLabel}
             </label>
             <input
               id="cidr-box"
@@ -268,7 +270,7 @@ export function SubnetLabView() {
           </div>
           <div>
             <label htmlFor="ip-check-box" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-              Test IP Membership (Optional)
+              {t.subnetLab.testIpLabel}
             </label>
             <input
               id="ip-check-box"
@@ -298,47 +300,47 @@ export function SubnetLabView() {
         {cidrInfo ? (
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs">
             <div>
-              <dt className="text-slate-500 dark:text-slate-400">Canonical Network</dt>
+              <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.canonicalNetwork}</dt>
               <dd className="mt-0.5 font-mono font-semibold text-slate-900 dark:text-slate-100">{cidrInfo.raw}</dd>
             </div>
             <div>
-              <dt className="text-slate-500 dark:text-slate-400">Total Addresses</dt>
+              <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.totalAddresses}</dt>
               <dd className="mt-0.5 font-mono tabular-nums text-slate-900 dark:text-slate-100">{cidrInfo.totalAddresses}</dd>
             </div>
             {cidrInfo.netmask && (
               <div>
-                <dt className="text-slate-500 dark:text-slate-400">Subnet Mask</dt>
+                <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.subnetMask}</dt>
                 <dd className="mt-0.5 font-mono text-slate-900 dark:text-slate-100">{cidrInfo.netmask}</dd>
               </div>
             )}
             {cidrInfo.wildcardMask && (
               <div>
-                <dt className="text-slate-500 dark:text-slate-400">Wildcard Mask</dt>
+                <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.wildcardMask}</dt>
                 <dd className="mt-0.5 font-mono text-slate-900 dark:text-slate-100">{cidrInfo.wildcardMask}</dd>
               </div>
             )}
             {cidrInfo.firstUsable && cidrInfo.lastUsable && (
               <div className="col-span-2">
-                <dt className="text-slate-500 dark:text-slate-400">Usable Host Range</dt>
+                <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.usableRange}</dt>
                 <dd className="mt-0.5 font-mono text-slate-900 dark:text-slate-100">
-                  {cidrInfo.firstUsable} — {cidrInfo.lastUsable} ({cidrInfo.usableAddresses} usable)
+                  {cidrInfo.firstUsable} — {cidrInfo.lastUsable} ({cidrInfo.usableAddresses})
                 </dd>
               </div>
             )}
             {cidrInfo.broadcastAddress && (
               <div>
-                <dt className="text-slate-500 dark:text-slate-400">Broadcast</dt>
+                <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.broadcast}</dt>
                 <dd className="mt-0.5 font-mono text-slate-900 dark:text-slate-100">{cidrInfo.broadcastAddress}</dd>
               </div>
             )}
             <div>
-              <dt className="text-slate-500 dark:text-slate-400">RIR / Scope</dt>
+              <dt className="text-slate-500 dark:text-slate-400">{t.subnetLab.rirScope}</dt>
               <dd className="mt-0.5 text-slate-900 dark:text-slate-100">{cidrInfo.rir}</dd>
             </div>
           </dl>
         ) : (
           <p className="text-xs text-red-700 dark:text-red-400">
-            Enter a valid IPv4 (e.g. 192.0.2.0/24) or IPv6 (e.g. 2001:db8::/32) CIDR block.
+            {t.subnetLab.invalidCidr}
           </p>
         )}
       </section>

@@ -13,6 +13,12 @@ export function formatArtifactType(type: ArtifactType): string {
       return 'ASN';
     case 'hostname':
       return 'Hostname';
+    case 'url':
+      return 'URL';
+    case 'file_path':
+      return 'File Path';
+    case 'payload':
+      return 'Decoded Payload';
     case 'user_agent':
       return 'User-Agent';
     case 'hash':
@@ -110,6 +116,7 @@ export function exportAnalysisAsCSV(result: AnalysisResult, caseRef: string) {
   };
   const header = [
     'Type',
+    'Origin',
     'Value',
     'Occurrences',
     'Lines',
@@ -119,11 +126,22 @@ export function exportAnalysisAsCSV(result: AnalysisResult, caseRef: string) {
   ].join(',');
 
   const rows = result.artifacts.map((a) => {
+    const origin =
+      a.origin === 'decoded_payload'
+        ? 'Decoded Payload'
+        : a.origin === 'http_request'
+          ? 'HTTP Request'
+          : a.origin === 'both'
+            ? 'Raw + Payload'
+            : 'Raw Log';
     const rirRole =
       a.ipv4?.rir ??
       a.ipv6?.rir ??
       a.cidr?.rir ??
       a.asn?.rir ??
+      a.payload?.riskLevel ??
+      a.filePath?.role ??
+      a.url?.scheme?.toUpperCase() ??
       a.userAgent?.deviceType ??
       a.hostname?.tld ??
       a.hash?.algorithm ??
@@ -132,11 +150,14 @@ export function exportAnalysisAsCSV(result: AnalysisResult, caseRef: string) {
       a.ipv4?.knownPrefix?.org ??
       a.ipv6?.knownPrefix?.org ??
       a.asn?.org ??
+      a.payload?.detectedLanguage ??
+      a.url?.host ??
       a.hostname?.registrableDomain ??
       a.userAgent?.browser ??
       '';
     return [
       escape(formatArtifactType(a.type)),
+      escape(origin),
       escape(a.value),
       escape(a.count),
       escape(a.lineNumbers.join(' ')),

@@ -1524,67 +1524,170 @@ export function analyzePayload(
  */
 export function scanLogLinesForPayloads(lines: string[]): PayloadAnalysisResult[] {
   const results: PayloadAnalysisResult[] = [];
-  const seenHashes = new Set<string>();
-  const MAX_AUTO_RESULTS = 20;
+  const seenKeys = new Set<string>();
+  const MAX_AUTO_RESULTS = 30;
+
+  const pushCandidate = (label: string, text: string, lineNumber: number) => {
+    if (results.length >= MAX_AUTO_RESULTS) return;
+    const res = analyzePayload(text, { sourceLabel: label, lineNumber });
+    if (!(res.wasTransformed || res.findings.length > 0)) return;
+    // Require decoded output to be meaningful when coming from heuristic query/token scanning
+    const dedupKey = `${lineNumber}::${res.finalSha256}`;
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+    results.push(res);
+  };
 
   lines.forEach((rawLine, idx) => {
     if (results.length >= MAX_AUTO_RESULTS) return;
     const line = rawLine.trim();
     if (line.length < 16) return;
+    const lineNo = idx + 1;
 
-    const candidates: Array<{ label: string; text: string }> = [];
+    const candidates: Array<{ label: string; text: string; isQueryParam?: boolean }> = [];
 
-    // PowerShell encoded command
-    const psMatch = line.match(/(?:-(?:e|en|enc|enco|encod|encode|encoded|encodedcommand))\s+['"]?[A-Za-z0-9+/=]{16,}['"]?/i);
-    if (psMatch) candidates.push({ label: `Line ${idx + 1} · PowerShell EncodedCommand`, text: psMatch[0] });
-
-    // Embedded wrapper base64_decode / atob / FromBase64String / echo | base64 -d
-    const wrapMatch = line.match(/(?:base64_decode|atob|FromBase64String|b64decode)\s*\(\s*['"][A-Za-z0-9+/=_\-\s]{12,}['"]\s*\)/i);
-    if (wrapMatch) candidates.push({ label: `Line ${idx + 1} · Script Base64 Wrapper`, text: wrapMatch[0] });
-
-    // URL-encoded attack fragments in HTTP requests
-    const urlPathMatch = line.match(/"(?:GET|POST|PUT|HEAD)\s+(\S*%[0-9a-fA-F]{2}\S*)\s+HTTP/i);
-    if (urlPathMatch?.[1] && (urlPathMatch[1].match(/%[0-9a-fA-F]{2}/g)?.length ?? 0) >= 2) {
-      candidates.push({ label: `Line ${idx + 1} · Encoded HTTP Request`, text: urlPathMatch[1] });
+    // 1. PowerShell encoded command (can co-exist with other payloads on the same line)
+    for (const psMatch of line.matchAll(
+      /(?:-(?:e|en|enc|enco|encod|encode|encoded|encodedcommand))\s+['"]?([A-Za-z0-9+/=]{16,})['"]?/gi
+    )) {
+      candidates.push({ label: `Line ${lineNo} · PowerShell EncodedCommand`, text: psMatch[0] });
     }
 
-    // Hex escape sequence clusters
+    // 2. Embedded wrapper base64_decode / atob / FromBase64String / b64decode
+    for (const wrapMatch of line.matchAll(
+      /(?:base64_decode|atob|FromBase64String|b64decode|Base64\.decode64)\s*\(\s*\\?['"]([A-Za-z0-9+/=_\-\s]{12,})\\?['"]\s*\)/gi
+    )) {
+      candidates.push({ label: `Line ${lineNo} · Script Base64 Wrapper`, text: wrapMatch[0] });
+    }
+
+    // 3. HTTP Request query parameters — inspect EACH parameter independently so multiple
+    //    malicious payloads in one request are all decoded AND visitor IPs don't leak into payload IOCs
+    let extractedAnyQueryParamPayload = false;
+    const reqMatch = line.match(/"(?:GET|POST|PUT|HEAD|PATCH|DELETE)\s+(\S+)\s+HTTP\/[\d.]+"/i);
+    if (reqMatch?.[1]) {
+      const reqTarget = reqMatch[1];
+      const qIdx = reqTarget.indexOf('?');
+      if (qIdx >= 0) {
+        const queryString = reqTarget.slice(qIdx + 1);
+        for (const pair of queryString.split('&')) {
+          const eqIdx = pair.indexOf('=');
+          if (eqIdx <= 0) continue;
+          const paramName = pair.slice(0, eqIdx).slice(0, 32);
+          const rawVal = pair.slice(eqIdx + 1);
+          if (rawVal.length < 12) continue;
+
+          // Only treat as a candidate if it has encoding signs (percent-escapes, Base64 symbols/mixed+digit, hex escapes)
+          const hasPercent = /%[0-9a-fA-F]{2}/.test(rawVal);
+          const hasB64Hint =
+            rawVal.includes('+') ||
+            rawVal.includes('/') ||
+            rawVal.includes('=') ||
+            (/[a-z]/.test(rawVal) && /[A-Z]/.test(rawVal) && /\d/.test(rawVal));
+          const hasHexEsc = (rawVal.match(/\\x[0-9a-fA-F]{2}/g)?.length ?? 0) >= 2;
+          const hasJndi = /\$\{jndi:/i.test(rawVal);
+
+          if (!hasPercent && !hasB64Hint && !hasHexEsc && !hasJndi) continue;
+          // Skip short pure hex tokens (e.g. session IDs/MD5) unless they are actually hex-escaped
+          if (/^[0-9a-fA-F]+$/.test(rawVal) && !hasHexEsc) continue;
+
+          const probe = analyzePayload(rawVal, {
+            sourceLabel: `Line ${lineNo} · Query param "${paramName}"`,
+            lineNumber: lineNo,
+          });
+          // Guard against URL-only decoding of harmless words or random password/nonce strings
+          const hasSubstantiveOutput =
+            probe.findings.length > 0 ||
+            probe.iocs.length > 0 ||
+            (probe.wasTransformed &&
+              probe.encodingChain.some((m) => !m.startsWith('URL / Percent')) &&
+              printableRatio(probe.finalOutput) >= 0.88 &&
+              /[A-Za-z]{3,}/.test(probe.finalOutput));
+          const hasMultiUrlAttack =
+            (rawVal.match(/%[0-9a-fA-F]{2}/g)?.length ?? 0) >= 2 &&
+            (probe.findings.length > 0 ||
+              /(?:union|select|script|etc\/passwd|\.\.\/|jndi|powershell|curl|wget|<\?php)/i.test(
+                probe.finalOutput
+              ));
+
+          if (hasSubstantiveOutput || hasMultiUrlAttack) {
+            const dedupKey = `${lineNo}::${probe.finalSha256}`;
+            if (!seenKeys.has(dedupKey) && results.length < MAX_AUTO_RESULTS) {
+              seenKeys.add(dedupKey);
+              results.push(probe);
+              extractedAnyQueryParamPayload = true;
+            }
+          }
+        }
+      }
+
+      // If no individual query param was decoded, still check full encoded HTTP request path (e.g. path traversal/SQLi)
+      if (
+        !extractedAnyQueryParamPayload &&
+        (reqTarget.match(/%[0-9a-fA-F]{2}/g)?.length ?? 0) >= 2
+      ) {
+        candidates.push({ label: `Line ${lineNo} · Encoded HTTP Request`, text: reqTarget });
+      }
+    }
+
+    // 4. Hex escape sequence clusters
     if ((line.match(/\\x[0-9a-fA-F]{2}/g)?.length ?? 0) >= 4) {
-      candidates.push({ label: `Line ${idx + 1} · Hex Escape Payload`, text: line });
+      candidates.push({ label: `Line ${lineNo} · Hex Escape Payload`, text: line });
     }
 
-    // String.fromCharCode / chr() arrays
+    // 5. String.fromCharCode / chr() arrays
     if (/String\.fromCharCode\s*\(|(?:chr\s*\(\d+\).*){4,}|(?:\[char\]\d+.*){4,}/i.test(line)) {
-      candidates.push({ label: `Line ${idx + 1} · Char-Code Obfuscation`, text: line });
+      candidates.push({ label: `Line ${lineNo} · Char-Code Obfuscation`, text: line });
     }
 
-    // JNDI / Log4Shell expression
-    const jndiMatch = line.match(/\$\{jndi:[^}]+\}/i);
-    if (jndiMatch) candidates.push({ label: `Line ${idx + 1} · JNDI Expression`, text: jndiMatch[0] });
+    // 6. JNDI / Log4Shell expressions
+    for (const jndiMatch of line.matchAll(/\$\{jndi:[^}]+\}/gi)) {
+      candidates.push({ label: `Line ${lineNo} · JNDI Expression`, text: jndiMatch[0] });
+    }
 
-    // Standalone or query-param Base64 token (>= 12 chars with strong Base64 signature)
-    if (candidates.length === 0) {
+    // 7. Standalone or non-query Base64 tokens (>= 12 chars) — scan ALL distinct tokens so
+    //    JSON/Syslog/freeform lines with multiple embedded payloads don't stop at the first one
+    if (!extractedAnyQueryParamPayload) {
       const b64Tokens = line.match(/[A-Za-z0-9+/=_-]{12,}={0,2}/g) ?? [];
+      const seenTokens = new Set<string>();
       for (const tok of b64Tokens) {
+        if (seenTokens.has(tok)) continue;
+        seenTokens.add(tok);
         if (/^[0-9a-fA-F]+$/.test(tok)) continue;
         if (
+          /^(https?|ftp|www|Mozilla|Chrome|Safari|Firefox|Windows|Linux|AppleWebKit|GET|POST|PUT|DELETE|HEAD|HTTP)/i.test(
+            tok
+          )
+        ) {
+          continue;
+        }
+        const strongB64 =
           tok.includes('+') ||
           tok.includes('/') ||
           tok.includes('=') ||
-          (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok))
+          (/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /\d/.test(tok));
+        if (!strongB64) continue;
+
+        const probe = analyzePayload(tok, {
+          sourceLabel: `Line ${lineNo} · Base64 Payload`,
+          lineNumber: lineNo,
+        });
+        if (
+          probe.wasTransformed &&
+          (probe.findings.length > 0 ||
+            probe.iocs.length > 0 ||
+            (printableRatio(probe.finalOutput) >= 0.9 && /[A-Za-z]{4,}/.test(probe.finalOutput)))
         ) {
-          candidates.push({ label: `Line ${idx + 1} · Base64 Payload`, text: line });
-          break;
+          const dedupKey = `${lineNo}::${probe.finalSha256}`;
+          if (!seenKeys.has(dedupKey) && results.length < MAX_AUTO_RESULTS) {
+            seenKeys.add(dedupKey);
+            results.push(probe);
+          }
         }
       }
     }
 
     for (const c of candidates) {
-      const res = analyzePayload(c.text, { sourceLabel: c.label, lineNumber: idx + 1 });
-      if ((res.wasTransformed || res.findings.length > 0) && !seenHashes.has(res.rawSha256)) {
-        seenHashes.add(res.rawSha256);
-        results.push(res);
-      }
+      pushCandidate(c.label, c.text, lineNo);
     }
   });
 

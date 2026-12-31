@@ -1,4 +1,16 @@
-export type ArtifactType = 'ipv4' | 'ipv6' | 'cidr' | 'asn' | 'hostname' | 'user_agent' | 'hash';
+export type ArtifactType =
+  | 'ipv4'
+  | 'ipv6'
+  | 'cidr'
+  | 'asn'
+  | 'hostname'
+  | 'url'
+  | 'file_path'
+  | 'payload'
+  | 'user_agent'
+  | 'hash';
+
+export type ArtifactOrigin = 'raw_log' | 'http_request' | 'decoded_payload' | 'both';
 
 export type LogFormatType =
   | 'apache_nginx'
@@ -25,6 +37,7 @@ export interface ParsedLogEntry {
   userAgent?: string;
   hostname?: string;
   artifactIds: string[];
+  payloadIds?: string[];
 }
 
 export interface IPv4Details {
@@ -155,6 +168,35 @@ export interface HashDetails {
   entropy: number;
 }
 
+export interface UrlDetails {
+  normalized: string;
+  defanged: string;
+  scheme: string;
+  host: string;
+  path: string;
+}
+
+export interface FilePathDetails {
+  path: string;
+  role: 'Requested Endpoint' | 'Written / Dropped File' | 'Referenced Path';
+  isExecutableWebExt: boolean;
+}
+
+export interface PayloadArtifactDetails {
+  payloadId: string;
+  lineNumber?: number;
+  riskLevel: PayloadAnalysisResult['riskLevel'];
+  detectedLanguage: string;
+  primaryObjective: string;
+  intentNarrative: string;
+  encodingChain: string[];
+  rawSha256: string;
+  finalSha256: string;
+  findingLabels: string[];
+  sourceLabel?: string;
+  extractedIocCount: number;
+}
+
 export interface ForensicArtifact {
   id: string;
   type: ArtifactType;
@@ -164,11 +206,16 @@ export interface ForensicArtifact {
   lineNumbers: number[];
   sourceContext: string[];
   summary: string;
+  origin?: ArtifactOrigin;
+  originDetail?: string;
   ipv4?: IPv4Details;
   ipv6?: IPv6Details;
   cidr?: CIDRDetails;
   asn?: ASNDetails;
   hostname?: HostnameDetails;
+  url?: UrlDetails;
+  filePath?: FilePathDetails;
+  payload?: PayloadArtifactDetails;
   userAgent?: UserAgentDetails;
   hash?: HashDetails;
   tags: string[];

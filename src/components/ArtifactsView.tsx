@@ -4,8 +4,8 @@ import {
   supportsLiveLookup,
   type LiveLookupResult,
 } from '../engine/liveLookup';
+import { useI18n } from '../i18n/I18nContext';
 import type { AnalysisResult, ArtifactType, ForensicArtifact } from '../types/forensics';
-import { formatArtifactType } from '../utils/formatters';
 import { LiveLookupPanel } from './LiveLookupPanel';
 
 interface ArtifactsViewProps {
@@ -17,15 +17,18 @@ interface ArtifactsViewProps {
   onAddResolvedIps: (ips: string[]) => void;
 }
 
-const FILTER_TABS: Array<{ id: 'all' | ArtifactType; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'ipv4', label: 'IPv4' },
-  { id: 'ipv6', label: 'IPv6' },
-  { id: 'cidr', label: 'CIDR' },
-  { id: 'asn', label: 'ASN' },
-  { id: 'hostname', label: 'Hostnames' },
-  { id: 'user_agent', label: 'User-Agents' },
-  { id: 'hash', label: 'Hashes' },
+const FILTER_IDS: Array<'all' | ArtifactType> = [
+  'all',
+  'ipv4',
+  'ipv6',
+  'payload',
+  'url',
+  'hostname',
+  'file_path',
+  'cidr',
+  'asn',
+  'hash',
+  'user_agent',
 ];
 
 export function ArtifactsView({
@@ -36,6 +39,7 @@ export function ArtifactsView({
   onRunLiveLookup,
   onAddResolvedIps,
 }: ArtifactsViewProps) {
+  const { t } = useI18n();
   const [filter, setFilter] = useState<'all' | ArtifactType>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,18 +79,17 @@ export function ArtifactsView({
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center max-w-xl mx-auto mt-8">
         <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          No artifacts analyzed yet
+          {t.artifacts.emptyTitle}
         </h2>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-          Drop a log file or paste IP addresses, ASNs, hostnames, or User-Agent strings on the
-          Investigate screen to populate the artifact inventory.
+          {t.artifacts.emptyBody}
         </p>
         <button
           type="button"
           onClick={onGoInvestigate}
           className="mt-5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors cursor-pointer"
         >
-          Go to Investigate
+          {t.common.goToInvestigate}
         </button>
       </div>
     );
@@ -97,46 +100,47 @@ export function ArtifactsView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Artifact Inventory
+            {t.artifacts.title}
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {filtered.length} of {analysis.artifacts.length} unique artifacts shown
+            {filtered.length} / {analysis.artifacts.length} {t.artifacts.shownSuffix}
           </p>
         </div>
 
         <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter value, RIR, org, tag..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600/30"
+            placeholder={t.artifacts.searchPlaceholder}
+            className="w-full ps-9 pe-3 py-2 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-600/30"
           />
         </div>
       </div>
 
       {/* Interactive Filter Segmented Bar */}
       <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg w-fit">
-        {FILTER_TABS.map((tab) => {
+        {FILTER_IDS.map((id) => {
           const count =
-            tab.id === 'all'
+            id === 'all'
               ? analysis.artifacts.length
-              : analysis.summaryCounts[tab.id];
-          if (tab.id !== 'all' && count === 0) return null;
-          const active = filter === tab.id;
+              : analysis.summaryCounts[id];
+          if (id !== 'all' && count === 0) return null;
+          const active = filter === id;
+          const label = id === 'all' ? t.common.all : t.artifactTypes[id];
           return (
             <button
-              key={tab.id}
+              key={id}
               type="button"
-              onClick={() => setFilter(tab.id)}
+              onClick={() => setFilter(id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                 active
                   ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
               }`}
             >
-              {tab.label} ({count})
+              {label} ({count})
             </button>
           );
         })}
@@ -150,9 +154,9 @@ export function ArtifactsView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 text-xs font-semibold text-slate-600 dark:text-slate-400">
-                  <th className="py-2.5 px-4">Type</th>
-                  <th className="py-2.5 px-4">Artifact</th>
-                  <th className="py-2.5 px-4 text-right">Hits</th>
+                  <th className="py-2.5 px-4">{t.artifacts.colType}</th>
+                  <th className="py-2.5 px-4">{t.artifacts.colArtifact}</th>
+                  <th className="py-2.5 px-4 text-end">{t.artifacts.colHits}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -169,17 +173,29 @@ export function ArtifactsView({
                       }`}
                     >
                       <td className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap align-top">
-                        {formatArtifactType(item.type)}
+                        <div>{t.artifactTypes[item.type]}</div>
+                        {item.origin === 'decoded_payload' && (
+                          <div className="text-[10px] font-medium text-red-700 dark:text-red-400 mt-0.5">
+                            {t.origin.decoded_payload}
+                          </div>
+                        )}
+                        {item.origin === 'http_request' && (
+                          <div className="text-[10px] font-medium text-indigo-700 dark:text-indigo-400 mt-0.5">
+                            {t.origin.http_request}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 min-w-0">
                         <p className="font-mono text-[13px] font-medium text-slate-900 dark:text-slate-100 break-all">
-                          {item.type === 'user_agent' ? item.displayLabel : item.value}
+                          {item.type === 'user_agent'
+                            ? item.displayLabel
+                            : item.url?.defanged ?? item.value}
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
                           {item.summary}
                         </p>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap align-top">
+                      <td className="py-3 px-4 text-end font-mono text-xs tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap align-top">
                         {item.count}
                       </td>
                     </tr>
@@ -191,7 +207,7 @@ export function ArtifactsView({
                       colSpan={3}
                       className="py-8 px-4 text-center text-sm text-slate-500 dark:text-slate-400"
                     >
-                      No artifacts match your filter.
+                      {t.artifacts.noMatches}
                     </td>
                   </tr>
                 )}
@@ -206,23 +222,28 @@ export function ArtifactsView({
             <>
               <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {formatArtifactType(selected.type)}
+                  {t.artifactTypes[selected.type]}
                   <span className="mx-1.5" aria-hidden="true">·</span>
                   <span className="tabular-nums">
-                    {selected.count} occurrence{selected.count !== 1 ? 's' : ''}
+                    {selected.count}
                   </span>
                   <span className="mx-1.5" aria-hidden="true">·</span>
                   <span className="tabular-nums">
-                    Line{selected.lineNumbers.length > 1 ? 's' : ''} {selected.lineNumbers.slice(0, 6).join(', ')}
+                    L{selected.lineNumbers.slice(0, 6).join(', ')}
                     {selected.lineNumbers.length > 6 ? '…' : ''}
                   </span>
                 </p>
                 <h3 className="mt-1.5 font-mono text-base font-semibold text-slate-900 dark:text-slate-100 break-all">
-                  {selected.value}
+                  {selected.url?.defanged ?? selected.value}
                 </h3>
                 <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
                   {selected.summary}
                 </p>
+                {selected.originDetail && (
+                  <p className="mt-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {t.artifacts.sourceLabel}: {selected.originDetail}
+                  </p>
+                )}
               </div>
 
               {/* IPv4 details */}
@@ -585,6 +606,113 @@ export function ArtifactsView({
                 </dl>
               )}
 
+              {/* Decoded Payload details */}
+              {selected.payload && (
+                <div className="space-y-3 text-xs">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
+                    <div>
+                      <dt className="text-slate-500 dark:text-slate-400">Risk Level</dt>
+                      <dd
+                        className={`mt-0.5 font-semibold ${
+                          selected.payload.riskLevel === 'High'
+                            ? 'text-red-700 dark:text-red-400'
+                            : selected.payload.riskLevel === 'Medium'
+                              ? 'text-amber-700 dark:text-amber-400'
+                              : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {selected.payload.riskLevel}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500 dark:text-slate-400">Language / Format</dt>
+                      <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                        {selected.payload.detectedLanguage}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Encoding Layers Unwrapped</dt>
+                      <dd className="mt-0.5 font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                        {selected.payload.encodingChain.join(' → ') || 'Literal / static text'}
+                      </dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Static Intent Summary</dt>
+                      <dd className="mt-0.5 text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {selected.payload.intentNarrative}
+                      </dd>
+                    </div>
+                    {selected.payload.findingLabels.length > 0 && (
+                      <div className="col-span-2">
+                        <dt className="text-slate-500 dark:text-slate-400">Matched Behaviors</dt>
+                        <dd className="mt-1 space-y-1 text-slate-700 dark:text-slate-300">
+                          {selected.payload.findingLabels.map((lbl, i) => (
+                            <div key={i}>• {lbl}</div>
+                          ))}
+                        </dd>
+                      </div>
+                    )}
+                    <div className="col-span-2">
+                      <dt className="text-slate-500 dark:text-slate-400">Decoded SHA-256</dt>
+                      <dd className="mt-0.5 font-mono text-[10.5px] text-slate-700 dark:text-slate-300 break-all">
+                        {selected.payload.finalSha256}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Open the Payload Decoder tab to inspect the full decoded script text, layer breakdown, and printable Payload Forensic Report.
+                  </p>
+                </div>
+              )}
+
+              {/* URL details */}
+              {selected.url && (
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+                  <div className="col-span-2">
+                    <dt className="text-slate-500 dark:text-slate-400">Defanged URL</dt>
+                    <dd className="mt-0.5 font-mono text-[11px] text-slate-900 dark:text-slate-100 break-all">
+                      {selected.url.defanged}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Scheme</dt>
+                    <dd className="mt-0.5 font-mono uppercase text-slate-900 dark:text-slate-100">
+                      {selected.url.scheme}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Target Host</dt>
+                    <dd className="mt-0.5 font-mono text-slate-900 dark:text-slate-100 break-all">
+                      {selected.url.host || '—'}
+                    </dd>
+                  </div>
+                  <div className="col-span-2">
+                    <dt className="text-slate-500 dark:text-slate-400">Path & Query</dt>
+                    <dd className="mt-0.5 font-mono text-[11px] text-slate-800 dark:text-slate-200 break-all">
+                      {selected.url.path}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
+              {/* File Path details */}
+              {selected.filePath && (
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs">
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Observed Role</dt>
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      {selected.filePath.role}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Executable Script Extension</dt>
+                    <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                      {selected.filePath.isExecutableWebExt ? 'Yes — prioritize review' : 'No'}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+
               {/* Source Context Lines */}
               {supportsLiveLookup(selected) && (
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
@@ -593,7 +721,7 @@ export function ArtifactsView({
                     loading={Boolean(liveLoading[selected.id])}
                     onRun={(force) => onRunLiveLookup(selected, force)}
                     onAddResolvedIps={onAddResolvedIps}
-                    label="Pull Live WHOIS / DNS / ASN"
+                    label={t.artifacts.pullLive}
                   />
                 </div>
               )}
@@ -601,7 +729,7 @@ export function ArtifactsView({
               {selected.sourceContext.length > 0 && (
                 <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
                   <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Evidence Line Preview
+                    {t.artifacts.evidencePreview}
                   </p>
                   <div className="space-y-1.5">
                     {selected.sourceContext.slice(0, 3).map((line, i) => (
