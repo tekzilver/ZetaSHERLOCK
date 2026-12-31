@@ -734,11 +734,25 @@ const BEHAVIOR_RULES: Array<{
   explanation: string;
 }> = [
   {
-    pattern: /(?:Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|Net\.WebClient|\bcurl\b|\bwget\b|certutil\s+.*-urlcache|bitsadmin|urllib\.request)/i,
+    pattern: /(?:Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadFile|Net\.WebClient|\bcurl\b|curl_init|curl_exec|file_get_contents\s*\(|fopen\s*\(\s*['"]?https?:|fsockopen|stream_socket_client|\bwget\b|certutil\s+.*-urlcache|bitsadmin|urllib\.request)/i,
     category: 'Remote Staging / Download',
     severity: 'High',
-    label: 'Remote payload download cradle detected',
-    explanation: 'Attempts to fetch external content or a second-stage payload from a remote server.',
+    label: 'Remote payload retrieval function detected',
+    explanation: 'Contains HTTP or stream functions capable of fetching external content or second-stage code from a remote host.',
+  },
+  {
+    pattern: /(?:file_put_contents|move_uploaded_file|fwrite\s*\(|fputs\s*\()\s*\([^;\n]{0,140}\.(?:php\d?|phtml|phar|aspx?|jsp|jspx|sh|cgi|htaccess)\b/i,
+    category: 'Executable Web File Write',
+    severity: 'High',
+    label: 'Writes data directly to a web-executable file',
+    explanation: 'Saves content to a script or server-configuration file (such as .php or .htaccess), a common webshell staging or backdoor technique.',
+  },
+  {
+    pattern: /(?:file_put_contents|move_uploaded_file|fwrite\s*\(|fputs\s*\(|Out-File|Set-Content)/i,
+    category: 'File Write / Dropper',
+    severity: 'Medium',
+    label: 'Writes content to local disk',
+    explanation: 'Creates or overwrites a local file; when paired with remote fetching or encoding, this indicates file-dropping behavior.',
   },
   {
     pattern: /(?:\bIEX\b|Invoke-Expression|\beval\s*\(|\bexec\s*\(|shell_exec|passthru|system\s*\(|subprocess\.|os\.system|Start-Process|cmd\.exe\s*\/c)/i,
@@ -776,11 +790,25 @@ const BEHAVIOR_RULES: Array<{
     explanation: 'Injects client-side markup or script handlers capable of hijacking browser sessions.',
   },
   {
-    pattern: /(?:-ExecutionPolicy\s+Bypass|-WindowStyle\s+Hidden|-NoProfile|\b-nop\b|\b-w\s+hidden\b|chmod\s+\+x|unset\s+HISTFILE|Clear-EventLog|schtasks|reg\s+add|crontab)/i,
+    pattern: /(?:-ExecutionPolicy\s+Bypass|-WindowStyle\s+Hidden|-NoProfile|\b-nop\b|\b-w\s+hidden\b|@?chmod\s*(?:\(|\+x)|unset\s+HISTFILE|Clear-EventLog|schtasks|reg\s+add|crontab)/i,
     category: 'Evasion & Persistence',
     severity: 'Medium',
-    label: 'Defense evasion or persistence indicator',
-    explanation: 'Modifies execution policy, hides windows, establishes scheduled tasks, or clears audit logs.',
+    label: 'Permission change, evasion, or persistence indicator',
+    explanation: 'Alters file permissions, weakens execution controls, hides activity, establishes scheduled tasks, or clears logs.',
+  },
+  {
+    pattern: /@(?:file_get_contents|file_put_contents|curl_exec|chmod|unlink|eval|system|exec|shell_exec|passthru|fopen|include|require)\s*\(/i,
+    category: 'Error Suppression',
+    severity: 'Medium',
+    label: 'PHP error-suppression operator (@) on sensitive I/O',
+    explanation: 'Uses @ to hide warnings and errors when reading, writing, modifying permissions, or executing code.',
+  },
+  {
+    pattern: /(?:echo\s+['"]#{2,}|echo\s+['"](?:success|failed)['"]|strlen\s*\([^)]+\)\s*(?:>|==))/i,
+    category: 'Automated Verification',
+    severity: 'Info',
+    label: 'Automated delivery or status verification marker',
+    explanation: 'Outputs delimiter tags or success/failure indicators so an automated script can verify whether execution or file writing succeeded.',
   },
   {
     pattern: /(?:\/etc\/passwd|\/etc\/shadow|mimikatz|lsass|\.env\b|id_rsa|aws_access_key_id|sam\s+dump|\$_POST|\$_GET)/i,
@@ -944,11 +972,18 @@ function extractPayloadIOCs(rawInput: string, decodedOutput: string): ExtractedP
     });
   }
 
-  // 10. File Paths (POSIX & Windows)
+  // 10. File Paths (POSIX, Windows, and filenames written/chmodded by scripts such as "about.php")
   for (const m of combined.matchAll(/(?:\/(?:etc|tmp|var|bin|usr|home|root|opt|dev)\/[A-Za-z0-9._/-]+|[A-Za-z]:\\[A-Za-z0-9._\\-]+)/g)) {
     push('File Path', m[0], {
       whyInvestigate: 'May reveal staging directories, targeted credential stores, or dropped binary paths.',
       suggestedAction: 'Inspect endpoint filesystem timeline, creation timestamps, and permissions.',
+    });
+  }
+  for (const m of decodedOutput.matchAll(/(?:file_put_contents|chmod|fopen|unlink|move_uploaded_file|copy)\s*\(\s*['"]([A-Za-z0-9._/-]+\.(?:php\d?|phtml|phar|aspx?|jsp|sh|cgi|htaccess|txt|exe))['"]/gi)) {
+    push('File Path', m[1], {
+      context: 'Target file referenced in write/permission operation',
+      whyInvestigate: 'File created, overwritten, or permission-modified by this script — strong candidate for a dropped webshell or backdoor.',
+      suggestedAction: `Search the web root and server directories for ${m[1]}, check modification timestamps, and preserve a SHA-256 hash before removal.`,
     });
   }
 
@@ -989,18 +1024,29 @@ function buildIntentAssessment(
   const regKeys = iocs.filter((i) => i.type === 'Registry Key');
 
   const hasDownload = findings.some((f) => f.category === 'Remote Staging / Download');
+  const hasWebFileWrite = findings.some((f) => f.category === 'Executable Web File Write');
+  const hasFileWrite =
+    hasWebFileWrite || findings.some((f) => f.category === 'File Write / Dropper');
   const hasExec = findings.some((f) => f.category === 'Dynamic Execution');
   const hasRevShell = findings.some((f) => f.category === 'Command & Control / Reverse Shell');
   const hasJndi = findings.some((f) => f.category === 'Exploitation (JNDI)');
   const hasSqli = findings.some((f) => f.category === 'Web Exploitation (SQLi)');
   const hasXss = findings.some((f) => f.category === 'Web Exploitation (XSS)');
   const hasEvasion = findings.some((f) => f.category === 'Evasion & Persistence');
+  const hasSuppression = findings.some((f) => f.category === 'Error Suppression');
+  const hasVerifyMarker = findings.some((f) => f.category === 'Automated Verification');
   const hasCreds = findings.some((f) => f.category === 'Credential / Sensitive Access');
   const hasTraversal = findings.some((f) => f.category === 'Path Traversal / LFI');
 
-  let primaryObjective = 'General Script / Indeterminate Intent';
+  const droppedFileMatch = finalOutput.match(
+    /(?:file_put_contents|chmod|move_uploaded_file)\s*\(\s*['"]([^'"]{1,120})['"]/i
+  );
+  const droppedFile = droppedFileMatch?.[1];
+  const remoteRef = urls[0]?.defanged ?? domains[0]?.defanged ?? ips[0]?.defanged;
+
+  let primaryObjective = 'Unclassified Script — Manual Review Needed';
   let intentNarrative =
-    'No strongly characteristic attack objective was matched from static keywords alone. Manual analyst review of the decoded text and surrounding log context is recommended.';
+    'Static pattern matching did not identify a specific known technique in this snippet. That does not mean the code is benign — custom, partial, or obfuscated scripts still require manual review alongside web/server logs, file changes, and HTTP status codes.';
 
   if (detectedLanguage === 'JSON Web Token (JWT)') {
     primaryObjective = 'Authentication Token / Session Claims Inspection';
@@ -1009,91 +1055,140 @@ function buildIntentAssessment(
   } else if (hasRevShell) {
     primaryObjective = 'Interactive Remote Shell / Command & Control (C2)';
     intentNarrative =
-      'This script appears intended to establish an interactive reverse shell back to a remote listener, allowing an attacker to run arbitrary operating system commands on the compromised host.';
+      'This script is structured to open an interactive reverse shell back to a remote listener, which would allow remote operating-system command execution on the affected host.';
+  } else if (hasWebFileWrite || (hasDownload && hasFileWrite)) {
+    primaryObjective = hasWebFileWrite
+      ? 'Remote File Dropper / Potential Webshell Stager'
+      : 'Remote File Fetch & Disk Write (Dropper Pattern)';
+    const destText = remoteRef ? ` from ${remoteRef}` : ' from a remote server';
+    const fileText = droppedFile ? ` to ${droppedFile}` : ' to local disk';
+    intentNarrative = `Static analysis shows this script fetches external content${destText} and writes it directly${fileText}${
+      hasSuppression ? ' using error suppression' : ''
+    }${
+      hasVerifyMarker ? ' while returning a status marker to confirm whether the write succeeded' : ''
+    }. On a web server, this pattern is consistent with unauthorized file deployment or webshell staging. Confirm whether the file exists on disk and whether the request succeeded.`;
   } else if (hasDownload && hasExec) {
-    primaryObjective = 'Multi-Stage Malware Dropper (Download & Execute)';
+    primaryObjective = 'Multi-Stage Dropper (Download & Execute)';
     intentNarrative =
-      'This script appears intended to act as a downloader/loader ("fileless" or staged execution): it reaches out to a remote URL to retrieve secondary code and immediately executes that code on the target system.';
+      'This script is structured as a staged downloader/loader: it reaches out to a remote URL to retrieve secondary code and passes it straight to an interpreter for execution.';
   } else if (hasJndi) {
-    primaryObjective = 'Log4Shell / Remote JNDI Lookup Exploitation';
+    primaryObjective = 'Log4Shell / Remote JNDI Lookup Attempt';
     intentNarrative =
-      'This payload attempts to exploit vulnerable Java logging libraries (such as Apache Log4j) by forcing the server to perform an outbound lookup to an attacker-controlled LDAP/RMI/DNS server to load remote code or leak environment secrets.';
+      'This payload matches the JNDI lookup pattern used to target vulnerable Java logging libraries (such as Apache Log4j), prompting an outbound LDAP/RMI/DNS lookup to an external server.';
   } else if (hasSqli) {
-    primaryObjective = 'Database Unauthorized Access / SQL Injection';
+    primaryObjective = 'SQL Injection Probe / Database Query Manipulation';
     intentNarrative =
-      'This request fragment appears intended to manipulate a backend SQL database query—typically to bypass login checks, enumerate table schemas, or extract sensitive records such as usernames and passwords.';
+      'This request fragment contains SQL injection syntax aimed at altering backend database queries — typically to test for vulnerabilities, bypass authentication, or retrieve database records.';
   } else if (hasXss) {
-    primaryObjective = 'Client-Side Script Injection / Session Hijacking (XSS)';
+    primaryObjective = 'Client-Side Script Injection (XSS)';
     intentNarrative =
-      'This payload appears intended to inject executable HTML or JavaScript into a victim’s browser, potentially stealing session cookies, redirecting users, or performing unauthorized actions.';
+      'This payload contains executable HTML or JavaScript markup designed to run in a visitor’s browser, which can be used to read session cookies, redirect users, or alter page content.';
   } else if (hasCreds) {
-    primaryObjective = 'Credential or Sensitive File Harvesting';
+    primaryObjective = 'Sensitive File or Credential Access';
     intentNarrative =
-      'This payload references sensitive authentication stores, system files, or dynamic request parameters commonly targeted for credential theft or persistent webshell access.';
+      'This payload references sensitive authentication stores, system files, or dynamic HTTP input parameters commonly used to read secrets or pass commands to a webshell.';
   } else if (hasTraversal) {
     primaryObjective = 'Directory Traversal / Local File Inclusion (LFI)';
     intentNarrative =
-      'This payload attempts to escape the application’s permitted folder structure to read arbitrary local configuration, password, or source files from the server.';
+      'This payload uses repeated parent-directory sequences to try to read files outside the application’s intended directory.';
   } else if (hasDownload) {
     primaryObjective = 'Remote File Retrieval / Staging';
     intentNarrative =
-      'This payload appears intended to fetch an external resource from a remote server, commonly as the first stage of software deployment or malware delivery.';
+      'This script contains functions to retrieve content from an external server. Depending on context, this may be legitimate integration code or the first stage of an unauthorized download.';
   } else if (hasExec) {
-    primaryObjective = 'Arbitrary Command or Code Execution';
+    primaryObjective = 'Dynamic Command or Code Execution';
     intentNarrative =
-      'This payload invokes a dynamic script or operating-system command interpreter, which could execute arbitrary instructions on the host depending on input validation.';
+      'This snippet invokes a script or OS command interpreter directly. If it executes untrusted input, it could allow arbitrary commands to run on the host.';
+  } else if (hasFileWrite) {
+    primaryObjective = 'Local File Write Operation';
+    intentNarrative =
+      'This snippet writes data to a file on disk. Review the target path, surrounding script logic, and server access logs to determine whether the write was authorized.';
   }
 
-  // Build ordered probable steps
+  // Build ordered probable steps grounded in the actual decoded code
+  if (/echo\s+['"]#{2,}/i.test(finalOutput)) {
+    probableSteps.push(
+      'Outputs delimiter markers (such as ##88## / ###88###) so an automated caller can locate and parse the script’s response inside normal web output.'
+    );
+  }
   if (/-(?:nop|NoProfile)/i.test(combined) || /-WindowStyle\s+Hidden|-w\s+hidden/i.test(combined) || /-(?:ep|ExecutionPolicy)\s+Bypass/i.test(combined)) {
     probableSteps.push(
-      'Attempts to reduce visibility and weaken protections on Windows by launching PowerShell with bypassed execution policy, no profile, and/or a hidden window.'
+      'Weakens Windows PowerShell defaults by bypassing execution policy, disabling profiles, and/or hiding the console window.'
     );
   }
   if (/base64_decode|FromBase64String|-(?:enc|EncodedCommand)|\\x[0-9a-fA-F]{2}|%25[0-9a-fA-F]{2}/i.test(combined)) {
     probableSteps.push(
-      'Conceals the readable command using encoding/obfuscation (e.g., Base64, UTF-16LE, double URL-encoding, or hex escapes) to evade basic log filters, WAF rules, or casual human review.'
+      'Uses encoding or obfuscation (e.g., Base64, URL-encoding, UTF-16LE, or hex escapes) to obscure the readable command from basic log inspection or WAF filters.'
     );
   }
   if (hasDownload) {
-    const dest = urls[0]?.defanged ?? ips[0]?.defanged ?? domains[0]?.defanged ?? 'a remote server';
+    const dest = remoteRef ?? 'a remote server';
+    const hasCurlFallback = /file_get_contents/i.test(finalOutput) && /curl_init|curl_exec/i.test(finalOutput);
     probableSteps.push(
-      `Contacts ${dest} to download a secondary script, binary, or command payload.`
+      hasCurlFallback
+        ? `Fetches remote content from ${dest} using file_get_contents() with a cURL fallback if PHP remote URL access is restricted.`
+        : `Contacts ${dest} to retrieve external content or a secondary payload.`
+    );
+  }
+  if (/@?chmod\s*\(/i.test(finalOutput)) {
+    const cm = finalOutput.match(/@?chmod\s*\(\s*['"]([^'"]+)['"]\s*,\s*([0-7]+)/i);
+    probableSteps.push(
+      cm
+        ? `Sets permissions on ${cm[1]} to ${cm[2]} so the web server can read or serve the file.`
+        : 'Modifies file permissions on the target file.'
+    );
+  }
+  if (hasFileWrite) {
+    probableSteps.push(
+      droppedFile
+        ? `Writes the retrieved or embedded data directly to ${droppedFile} on disk${hasSuppression ? ' (with PHP error warnings suppressed via @)' : ''}.`
+        : 'Writes data directly to a file on the local filesystem.'
+    );
+  }
+  if (hasVerifyMarker) {
+    const lenCheck = finalOutput.match(/strlen\s*\([^)]+\)\s*>\s*(\d+)/i);
+    probableSteps.push(
+      lenCheck
+        ? `Checks that the fetched payload exceeds ${lenCheck[1]} bytes and matches the number of bytes written, then outputs "success" or "failed" to report status.`
+        : 'Checks the operation result and prints a status indicator (e.g., "success" or "failed") for automated confirmation.'
     );
   }
   if (hasRevShell) {
     probableSteps.push(
-      'Attempts to open an outbound network socket and bind a command shell for remote attacker control.'
+      'Attempts to open an outbound network socket and bind an interactive command shell.'
     );
   }
   if (hasSqli) {
     probableSteps.push(
-      'Injects SQL keywords (such as UNION SELECT or boolean tautologies) into application parameters to alter database query logic and expose table data.'
+      'Injects SQL keywords (such as UNION SELECT or boolean conditions) into parameters to alter database query logic.'
     );
   }
   if (hasJndi) {
     probableSteps.push(
-      'Triggers a JNDI lookup expression designed to make the target server initiate an outbound protocol request (LDAP/RMI/DNS) to external infrastructure.'
+      'Includes a JNDI lookup expression designed to trigger an outbound LDAP/RMI/DNS request to external infrastructure.'
     );
   }
   if (hasXss) {
     probableSteps.push(
-      'Delivers script/markup elements intended to execute inside an end user’s web browser rather than on the server.'
+      'Delivers markup or script handlers meant to execute inside a visitor’s web browser.'
     );
   }
   if (hasExec) {
     probableSteps.push(
-      'Passes decoded or fetched content straight into a command interpreter (e.g., IEX, eval, system, sh) to execute immediately.'
+      'Passes decoded or fetched content into a command interpreter (e.g., IEX, eval, system, sh) for execution.'
     );
   }
-  if (hasEvasion && (paths.length > 0 || regKeys.length > 0 || /schtasks|crontab|reg\s+add/i.test(combined))) {
+  if (
+    /schtasks|crontab|reg\s+add|Clear-EventLog|unset\s+HISTFILE|wevtutil/i.test(combined) ||
+    (hasEvasion && regKeys.length > 0)
+  ) {
     probableSteps.push(
-      'Contains persistence or anti-forensic tokens (scheduled tasks, registry keys, cron jobs, or log-clearing commands) aimed at maintaining access or hiding tracks.'
+      'Includes persistence or cleanup commands (scheduled tasks, registry keys, cron jobs, or log clearing) aimed at maintaining access or obscuring activity.'
     );
   }
   if (hasCreds) {
     probableSteps.push(
-      'Targets sensitive files, environment secrets, or HTTP input parameters to harvest credentials or allow remote command input.'
+      'References sensitive files, secrets, or HTTP input parameters commonly used for credential access or remote command input.'
     );
   }
   if (probableSteps.length === 0) {
@@ -1103,6 +1198,13 @@ function buildIntentAssessment(
   }
 
   // Concrete follow-up investigation checklist
+  if (hasWebFileWrite || hasFileWrite || droppedFile) {
+    investigationChecklist.push(
+      droppedFile
+        ? `Check the web root and adjacent directories immediately for ${droppedFile} (and other recently modified script files around the log timestamp). Preserve a copy and SHA-256 hash before quarantining or deleting.`
+        : 'Inspect the web root and writable directories for newly created or recently modified executable scripts around the log timestamp, and preserve hashes before removal.'
+    );
+  }
   if (ips.length > 0 || domains.length > 0 || urls.length > 0) {
     investigationChecklist.push(
       `Query firewall, proxy, and DNS logs for any outbound connections to extracted network artifacts (${[...ips, ...domains].slice(0, 3).map((x) => x.defanged).join(', ') || urls[0]?.defanged}).`
