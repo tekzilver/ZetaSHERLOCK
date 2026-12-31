@@ -1,24 +1,36 @@
 import { useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
+  Copy,
   FileText,
+  Globe,
   RotateCcw,
   ShieldCheck,
   Upload,
 } from 'lucide-react';
 import { SAMPLE_CASES } from '../data/samples';
-import type { ActiveView, AnalysisResult } from '../types/forensics';
+import {
+  supportsLiveLookup,
+  type LiveLookupResult,
+} from '../engine/liveLookup';
+import type { ActiveView, AnalysisResult, ForensicArtifact } from '../types/forensics';
 import { formatArtifactType, formatLogFormat } from '../utils/formatters';
+import { LiveLookupPanel } from './LiveLookupPanel';
 
 interface InvestigateViewProps {
   rawInput: string;
   setRawInput: (v: string) => void;
   fileName: string;
   setFileName: (v: string) => void;
-  onAnalyze: (input: string, fileName?: string) => void;
+  onAnalyze: (input: string, fileName?: string, autoLive?: boolean) => void;
   onLoadSample: (content: string, fileName: string) => void;
   onNavigate: (view: ActiveView) => void;
   analysis: AnalysisResult | null;
+  liveResults: Record<string, LiveLookupResult>;
+  liveLoading: Record<string, boolean>;
+  onRunLiveLookup: (art: ForensicArtifact, force?: boolean) => void;
+  onAddResolvedIps: (ips: string[]) => void;
 }
 
 export function InvestigateView({
@@ -30,9 +42,14 @@ export function InvestigateView({
   onLoadSample,
   onNavigate,
   analysis,
+  liveResults,
+  liveLoading,
+  onRunLiveLookup,
+  onAddResolvedIps,
 }: InvestigateViewProps) {
   const [dragging, setDragging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const summaryRef = useRef<HTMLElement | null>(null);
 
@@ -40,6 +57,12 @@ export function InvestigateView({
     setTimeout(() => {
       summaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
+  };
+
+  const copyCommand = (cmd: string) => {
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    setCopiedCmd(cmd);
+    setTimeout(() => setCopiedCmd(null), 1500);
   };
 
   const handleFile = (file: File) => {
@@ -77,13 +100,13 @@ export function InvestigateView({
     }
   };
 
-  const handleRun = () => {
+  const handleRun = (autoLive = false) => {
     setErrorMsg(null);
     if (!rawInput.trim()) {
       setErrorMsg('Paste indicators or drop a log file before running analysis.');
       return;
     }
-    onAnalyze(rawInput, fileName || undefined);
+    onAnalyze(rawInput, fileName || undefined, autoLive);
     scrollToSummary();
   };
 
@@ -104,9 +127,9 @@ export function InvestigateView({
           Inspect and correlate any network or log artifact offline
         </h2>
         <p className="mt-2.5 text-sm sm:text-[15px] leading-relaxed text-slate-600 dark:text-slate-400">
-          Drop a log file or paste IP addresses, CIDR ranges, ASNs, hostnames, or User-Agent
-          strings. Everything runs strictly in your browser using embedded open-source RFC, IANA,
-          and published network references—no external APIs, no data leaves your machine.
+          Drop a log file or paste domains, IP addresses, CIDR ranges, ASNs, or User-Agent strings.
+          Run instant offline math &amp; correlation, or opt in to live open-source WHOIS (RDAP),
+          DNS-over-HTTPS, and BGP/ASN lookups directly in your browser — no API keys, nothing saved.
         </p>
       </div>
 
@@ -187,7 +210,7 @@ export function InvestigateView({
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               e.preventDefault();
-              handleRun();
+              handleRun(true);
             }
           }}
           placeholder={`Drop any .log / .txt / .json / .csv file here, or paste entries such as:\n\n8.8.8.8\n8.8.4.4\nAS15169\nAS396982\n198.51.100.14 - - [28/Dec/2026:14:21:08 +0000] "GET /.env HTTP/1.1" 404 162 "-" "curl/8.4.0"\nlogin-verify.paypa1-security.com`}
@@ -206,17 +229,25 @@ export function InvestigateView({
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
             <span>
-              Volatile memory only · Nothing saved · Cleared when browser closes
+              Live lookups are opt-in (free DoH, IANA/ARIN RDAP, RIPEstat) · Zero API keys · Volatile RAM only
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={handleRun}
+              onClick={() => handleRun(false)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Analyze Offline
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRun(true)}
               className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Analyze Artifacts
+              <Globe className="w-3.5 h-3.5" />
+              Analyze + Live WHOIS / DNS
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -357,45 +388,40 @@ export function InvestigateView({
             </div>
           )}
 
-          {/* Immediate preview when artifacts were extracted without multi-item relationships */}
-          {analysis.artifacts.length > 0 && analysis.relationships.length === 0 && (
+          {/* Full inline detail cards directly on Investigate for small/single lookups (no extra tab click needed) */}
+          {analysis.artifacts.length > 0 && analysis.artifacts.length <= 6 && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Extracted Artifact{analysis.artifacts.length > 1 ? 's' : ''} (Offline Analysis)
-                </h4>
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Offline Artifact Details ({analysis.artifacts.length})
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Extracted immediately using embedded open-source RFC, IANA, RIR, and static rules.
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('artifacts')}
                   className="text-xs font-medium text-sky-700 dark:text-sky-400 hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Inspect full details
+                  Open full Artifacts tab
                 </button>
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {analysis.artifacts.slice(0, 5).map((art) => (
-                  <button
+                {analysis.artifacts.map((art) => (
+                  <InlineArtifactDetail
                     key={art.id}
-                    type="button"
-                    onClick={() => onNavigate('artifacts')}
-                    className="w-full text-left px-5 py-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
-                  >
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {formatArtifactType(art.type)}
-                    </p>
-                    <p className="text-sm font-mono font-semibold text-slate-900 dark:text-slate-100 mt-0.5 break-all">
-                      {art.value}
-                    </p>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                      {art.summary}
-                    </p>
-                  </button>
+                    art={art}
+                    copiedCmd={copiedCmd}
+                    onCopyCmd={copyCommand}
+                    liveResult={liveResults[art.id]}
+                    liveLoading={Boolean(liveLoading[art.id])}
+                    onRunLive={(force) => onRunLiveLookup(art, force)}
+                    onAddResolvedIps={onAddResolvedIps}
+                  />
                 ))}
               </div>
-              <p className="px-5 py-3 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                Zero-API offline mode: ZetaSHERLOCK does not perform live DNS or WHOIS lookups.
-                Add a second domain, IP, ASN, or log line to correlate relationships.
-              </p>
             </div>
           )}
 
@@ -483,6 +509,222 @@ export function InvestigateView({
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+function DetailRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd
+        className={`text-xs text-slate-900 dark:text-slate-100 mt-0.5 break-all ${
+          mono ? 'font-mono' : 'font-medium'
+        }`}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function InlineArtifactDetail({
+  art,
+  copiedCmd,
+  onCopyCmd,
+  liveResult,
+  liveLoading,
+  onRunLive,
+  onAddResolvedIps,
+}: {
+  art: ForensicArtifact;
+  copiedCmd: string | null;
+  onCopyCmd: (cmd: string) => void;
+  liveResult: LiveLookupResult | undefined;
+  liveLoading: boolean;
+  onRunLive: (force?: boolean) => void;
+  onAddResolvedIps: (ips: string[]) => void;
+}) {
+  const cliCommands: string[] = [];
+  if (art.type === 'hostname') {
+    cliCommands.push(`whois ${art.hostname?.registrableDomain ?? art.value}`);
+    cliCommands.push(`dig ${art.value} A AAAA NS MX TXT +noall +answer`);
+    cliCommands.push(`nslookup ${art.value}`);
+  } else if (art.type === 'ipv4' || art.type === 'ipv6') {
+    cliCommands.push(`whois ${art.value}`);
+    cliCommands.push(`dig -x ${art.value} +short`);
+  } else if (art.type === 'asn') {
+    cliCommands.push(`whois -h whois.radb.net -- '-i origin ${art.value}'`);
+  }
+
+  return (
+    <div className="p-5 space-y-3.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-sky-700 dark:text-sky-400">
+            {formatArtifactType(art.type)}
+          </p>
+          <p className="text-base font-mono font-semibold text-slate-900 dark:text-slate-100 break-all mt-0.5">
+            {art.value}
+          </p>
+        </div>
+        <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+          Line{art.lineNumbers.length > 1 ? 's' : ''} {art.lineNumbers.join(', ')}
+        </span>
+      </div>
+
+      {art.ipv4 && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="RFC Scope" value={`${art.ipv4.rfcScope} (${art.ipv4.rfcRef})`} />
+          <DetailRow label="RIR Registry" value={`${art.ipv4.rir} · ${art.ipv4.rirDesignation}`} />
+          <DetailRow
+            label="Known Network / ASN"
+            value={
+              art.ipv4.knownPrefix
+                ? `${art.ipv4.knownPrefix.org} (AS${art.ipv4.knownPrefix.asn}) · ${art.ipv4.knownPrefix.cidr}`
+                : 'Not in embedded public-prefix snapshot'
+            }
+          />
+          <DetailRow label="Reverse DNS (PTR)" value={art.ipv4.ptr} mono />
+          <DetailRow label="Decimal / Hex" value={`${art.ipv4.decimal} / ${art.ipv4.hex}`} mono />
+          <DetailRow label="Binary Octets" value={art.ipv4.binaryOctets.join('.')} mono />
+        </dl>
+      )}
+
+      {art.ipv6 && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="RFC Scope" value={`${art.ipv6.rfcScope} (${art.ipv6.rfcRef})`} />
+          <DetailRow label="RIR Registry" value={art.ipv6.rir} />
+          <DetailRow
+            label="Known Network / ASN"
+            value={
+              art.ipv6.knownPrefix
+                ? `${art.ipv6.knownPrefix.org} (AS${art.ipv6.knownPrefix.asn})`
+                : 'Not in embedded public-prefix snapshot'
+            }
+          />
+          <DetailRow label="Expanded Form" value={art.ipv6.expanded} mono />
+          <DetailRow label="/48 Site · /64 LAN" value={`${art.ipv6.prefix48} · ${art.ipv6.prefix64}`} mono />
+          <DetailRow label="Reverse DNS (PTR)" value={art.ipv6.ptr} mono />
+        </dl>
+      )}
+
+      {art.cidr && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Network Address" value={art.cidr.networkAddress} mono />
+          <DetailRow label="Broadcast Address" value={art.cidr.broadcastAddress ?? 'N/A (IPv6)'} mono />
+          <DetailRow label="Netmask" value={art.cidr.netmask ?? `/${art.cidr.prefixLength}`} mono />
+          <DetailRow label="First / Last Usable" value={`${art.cidr.firstUsable ?? '—'} → ${art.cidr.lastUsable ?? '—'}`} mono />
+          <DetailRow label="Total / Usable" value={`${art.cidr.totalAddresses} / ${art.cidr.usableAddresses}`} mono />
+          <DetailRow label="RIR / Scope" value={`${art.cidr.rir} · ${art.cidr.rfcScope}`} />
+        </dl>
+      )}
+
+      {art.asn && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow
+            label="Organization"
+            value={art.asn.inLocalCatalog ? (art.asn.org ?? 'Known') : 'Not in offline catalog — run live WHOIS'}
+          />
+          <DetailRow label="RIR Registry" value={art.asn.rir} />
+          <DetailRow label="Bit Size" value={art.asn.bitSize} />
+          <DetailRow label="IANA Block" value={art.asn.ianaBlock} />
+          {art.asn.country && <DetailRow label="Country" value={art.asn.country} />}
+          {art.asn.category && <DetailRow label="Category" value={art.asn.category} />}
+          {art.asn.notes && (
+            <div className="sm:col-span-2 lg:col-span-3">
+              <DetailRow label="Attribution Notes" value={art.asn.notes} />
+            </div>
+          )}
+        </dl>
+      )}
+
+      {art.hostname && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Registrable Domain (eTLD+1)" value={art.hostname.registrableDomain} mono />
+          <DetailRow label="TLD" value={`.${art.hostname.tld}`} mono />
+          <DetailRow label="Subdomain" value={art.hostname.subdomain || '(none — apex domain)'} mono />
+          <DetailRow label="Label Depth" value={String(art.hostname.depth)} mono />
+          <DetailRow
+            label="Shannon Entropy"
+            value={`${art.hostname.entropy} — ${art.hostname.entropyAssessment}`}
+          />
+          <DetailRow
+            label="Flags"
+            value={
+              [
+                art.hostname.isPunycode ? 'Punycode (IDN)' : null,
+                art.hostname.hasNonAscii ? 'Non-ASCII chars' : null,
+                art.hostname.isLocalInternal ? 'Local/internal TLD' : null,
+                art.hostname.suspiciousKeywords.length > 0
+                  ? `Keywords: ${art.hostname.suspiciousKeywords.join(', ')}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ') || 'No lexical anomalies detected'
+            }
+          />
+        </dl>
+      )}
+
+      {art.userAgent && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Browser / Client" value={`${art.userAgent.browser} ${art.userAgent.browserVersion}`.trim()} />
+          <DetailRow label="OS / Engine" value={`${art.userAgent.os} · ${art.userAgent.engine}`} />
+          <DetailRow label="Device Type" value={art.userAgent.deviceType} />
+          <DetailRow label="Assessment" value={art.userAgent.riskHint} />
+          {art.userAgent.anomalies.length > 0 && (
+            <div className="sm:col-span-2">
+              <DetailRow label="Anomalies" value={art.userAgent.anomalies.join(' · ')} />
+            </div>
+          )}
+        </dl>
+      )}
+
+      {art.hash && (
+        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-x-6 gap-y-2.5">
+          <DetailRow label="Algorithm" value={art.hash.algorithm} />
+          <DetailRow label="Hex Length" value={`${art.hash.length} chars`} mono />
+          <DetailRow label="Shannon Entropy" value={String(art.hash.entropy)} mono />
+        </dl>
+      )}
+
+      {supportsLiveLookup(art) && (
+        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800">
+          <LiveLookupPanel
+            result={liveResult}
+            loading={liveLoading}
+            onRun={onRunLive}
+            onAddResolvedIps={onAddResolvedIps}
+            label="Pull Live WHOIS / DNS / ASN"
+          />
+        </div>
+      )}
+
+      {cliCommands.length > 0 && (
+        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Prefer terminal lookups? Copy one of these local CLI commands:
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {cliCommands.map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => onCopyCmd(cmd)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-colors cursor-pointer"
+              >
+                {copiedCmd === cmd ? (
+                  <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                ) : (
+                  <Copy className="w-3 h-3 text-slate-400 shrink-0" />
+                )}
+                <span>{cmd}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
